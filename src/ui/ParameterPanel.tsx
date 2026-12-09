@@ -14,7 +14,11 @@ import {
   type ElectricalConfig,
   type MotorGeometry,
 } from "../viewer/geometry";
-import type { EngineeringConfig } from "../thermal/engineeringModel";
+import type {
+  CoolingArchitecture,
+  EngineeringConfig,
+  RotorTopology,
+} from "../thermal/engineeringModel";
 import {
   CONDUCTORS,
   HOUSINGS,
@@ -41,8 +45,8 @@ import PumpOperatingChart from "./PumpOperatingChart";
 import { calibrationDraftForReset } from "./calibrationState";
 import {
   coolantShortLabel,
-  MODEL_BASIS_LABEL,
   outerDiameterPhysicsNotice,
+  rotorBasisLabel,
 } from "./parameterGuidance";
 import SchemeOptimizer from "./SchemeOptimizer";
 import type { ExperimentMode, ResultMode } from "./experiment";
@@ -94,6 +98,7 @@ interface ParameterPanelProps {
   onRestore: () => void;
   resetToken: number;
   insulationLimitC?: number;
+  lang?: "zh" | "en";
 }
 
 interface NumberFieldProps {
@@ -271,6 +276,7 @@ export default function ParameterPanel({
   onRestore,
   resetToken,
   insulationLimitC,
+  lang = "zh",
 }: ParameterPanelProps) {
   const [tab, setTab] = useState<"geometry" | "electrical">("geometry");
   const [measuredWinding, setMeasuredWinding] = useState("111.87");
@@ -344,21 +350,113 @@ export default function ParameterPanel({
       )
     : undefined;
 
+  const activeRotorTopology: RotorTopology =
+    engineering.rotorTopology ?? "spm";
+  const activeCoolingArchitecture: CoolingArchitecture =
+    engineering.coolingArchitecture ?? "water_jacket";
+
   return (
     <aside className="parameters-panel panel">
       <div className="panel-heading">
         <div>
           <span className="eyebrow">EXPERIMENT SETUP</span>
-          <h2>教学参数</h2>
+          <h2>{lang === "en" ? "Engineering Parameters" : "工程与教学参数"}</h2>
         </div>
         <button
           className="icon-text-button"
           onClick={onRestore}
           title="恢复默认示例"
         >
-          恢复
+          {lang === "en" ? "Reset" : "恢复"}
         </button>
       </div>
+
+      <section
+        className="architecture-quick-card"
+        data-testid="industrial-architecture-card"
+      >
+        <div className="section-title-row">
+          <div>
+            <span className="section-index">00</span>
+            <h3>
+              {lang === "en"
+                ? "Rotor & Cooling Topology"
+                : "转子磁路与冷却架构"}
+            </h3>
+          </div>
+          <span className="subtle-tag">
+            {activeRotorTopology === "ipm_v" ? "IPM V-Rotor" : "SPM"}
+          </span>
+        </div>
+        <div
+          className="mode-buttons"
+          role="group"
+          aria-label="转子磁路构型切换"
+        >
+          <button
+            type="button"
+            data-testid="rotor-spm"
+            className={activeRotorTopology === "spm" ? "active" : ""}
+            onClick={() => onEngineeringChange({ rotorTopology: "spm" })}
+          >
+            {lang === "en" ? "SPM Surface" : "SPM 表贴永磁"}{" "}
+            <small>{lang === "en" ? "Arc Magnet" : "气隙表贴"}</small>
+          </button>
+          <button
+            type="button"
+            data-testid="rotor-ipm-v"
+            className={activeRotorTopology === "ipm_v" ? "active" : ""}
+            onClick={() => onEngineeringChange({ rotorTopology: "ipm_v" })}
+          >
+            {lang === "en" ? "IPM V-Shape" : "IPM 内置 V 型"}{" "}
+            <small>{lang === "en" ? "−62% PM Eddy" : "车规主流"}</small>
+          </button>
+        </div>
+        <div
+          className=" cooling-arch-buttons"
+          role="group"
+          aria-label="冷却架构切换"
+        >
+          {(
+            [
+              [
+                "water_jacket",
+                lang === "en" ? "Water Jacket" : "机壳水套",
+                lang === "en" ? "Indirect" : "隔槽纸导热",
+              ],
+              [
+                "oil_spray",
+                lang === "en" ? "Oil Spray" : "端部喷油直冷",
+                lang === "en" ? "Direct Jet" : "绕过槽绝缘",
+              ],
+              [
+                "hybrid_jacket_spray",
+                lang === "en" ? "Hybrid Dual" : "油水复合直冷",
+                lang === "en" ? "Jacket+Spray" : "高密双通道",
+              ],
+            ] as const
+          ).map(([archId, title, sub]) => (
+            <button
+              key={archId}
+              type="button"
+              data-testid={`cooling-${archId}`}
+              className={activeCoolingArchitecture === archId ? "active" : ""}
+              onClick={() =>
+                onEngineeringChange({
+                  coolingArchitecture: archId,
+                  ...(archId === "oil_spray" &&
+                  engineering.coolantId === "water"
+                    ? { coolantId: "atf_oil" }
+                    : {}),
+                })
+              }
+            >
+              <strong>{title}</strong>
+              <small>{sub}</small>
+            </button>
+          ))}
+        </div>
+      </section>
 
       <SchemeOptimizer
         geometry={appliedGeometry}
@@ -1031,6 +1129,10 @@ export default function ParameterPanel({
                   value: "dowtherm_sr1_50",
                   label: "DOWTHERM SR-1 · 50% 乙二醇",
                 },
+                {
+                  value: "atf_oil",
+                  label: "车规 ATF 电驱导热油 · DEXRON-VI",
+                },
               ]}
             />
             <SelectField
@@ -1311,7 +1413,7 @@ export default function ParameterPanel({
       </div>
 
       <p className="panel-footnote">
-        {MODEL_BASIS_LABEL} ·
+        {rotorBasisLabel(engineering.rotorTopology)} ·
         默认教学配置保持零漂移；偏离默认后进入一阶物理缩放推演
       </p>
     </aside>

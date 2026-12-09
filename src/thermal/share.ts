@@ -70,6 +70,7 @@ const ENGINEERING_KEYS = [
   'absolutePressureBar', 'slotResistanceScale', 'contactResistanceScale',
   'missionProfileId', 'lossModel',
 ] as const;
+const OPTIONAL_ENGINEERING_KEYS = ['rotorTopology', 'coolingArchitecture'] as const;
 const MATERIAL_KEYS = [
   'conductorId', 'wireType', 'insulationId', 'steelId', 'magnetId', 'housingId',
   'slotFillFactor', 'interferenceGapMm',
@@ -80,14 +81,20 @@ const PART_IDS = [
   'winding', 'statorTeeth', 'statorYoke', 'rotorIron', 'magnet', 'housing', 'jacketWall', 'coolant', 'shaft',
 ] as const satisfies readonly MotorPartId[];
 
-function exactObject(value: unknown, keys: readonly string[], path: string): JsonObject {
+function exactObject(
+  value: unknown,
+  keys: readonly string[],
+  path: string,
+  optionalKeys: readonly string[] = [],
+): JsonObject {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     throw new TypeError(`${path}必须是对象。`);
   }
   const object = value as JsonObject;
   const actualKeys = Object.keys(object);
+  const allowedKeys = [...keys, ...optionalKeys];
   const missing = keys.filter((key) => !Object.prototype.hasOwnProperty.call(object, key));
-  const unexpected = actualKeys.filter((key) => !keys.includes(key));
+  const unexpected = actualKeys.filter((key) => !allowedKeys.includes(key));
   if (missing.length > 0 || unexpected.length > 0) {
     const details = [
       missing.length > 0 ? `缺少 ${missing.join(', ')}` : '',
@@ -175,7 +182,7 @@ function normalizeElectrical(value: unknown): ElectricalConfig {
 }
 
 function normalizeEngineering(value: unknown, path: string): LabEngineeringConfig {
-  const object = exactObject(value, ENGINEERING_KEYS, path);
+  const object = exactObject(value, ENGINEERING_KEYS, path, OPTIONAL_ENGINEERING_KEYS);
   const materialsObject = exactObject(object.materials, MATERIAL_KEYS, `${path}.materials`);
   const waterwayObject = exactObject(object.waterway, WATERWAY_KEYS, `${path}.waterway`);
   const lossesObject = exactObject(object.manualLossesW, MANUAL_LOSS_KEYS, `${path}.manualLossesW`);
@@ -224,6 +231,24 @@ function normalizeEngineering(value: unknown, path: string): LabEngineeringConfi
     contactResistanceScale: finiteNumber(object.contactResistanceScale, `${path}.contactResistanceScale`, 0.2, 5),
     missionProfileId: oneOf(object.missionProfileId, Object.keys(MISSION_PROFILES), `${path}.missionProfileId`) as MissionProfileId,
     lossModel: oneOf(object.lossModel, ['standard', 's1_map'] as const, `${path}.lossModel`),
+    ...(object.rotorTopology !== undefined
+      ? {
+          rotorTopology: oneOf(
+            object.rotorTopology,
+            ['spm', 'ipm_v'] as const,
+            `${path}.rotorTopology`,
+          ),
+        }
+      : {}),
+    ...(object.coolingArchitecture !== undefined
+      ? {
+          coolingArchitecture: oneOf(
+            object.coolingArchitecture,
+            ['water_jacket', 'oil_spray', 'hybrid_jacket_spray'] as const,
+            `${path}.coolingArchitecture`,
+          ),
+        }
+      : {}),
   };
 }
 

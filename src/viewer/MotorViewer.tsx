@@ -12,6 +12,10 @@ import {
   temperatureToThreeColor,
 } from "../thermal/colorScale";
 import type { MaterialSelection } from "../thermal/materials";
+import type {
+  CoolingArchitecture,
+  RotorTopology,
+} from "../thermal/engineeringModel";
 import type { WaterwayConfig } from "../thermal/hydraulics";
 import { pickHit } from "./picking";
 import {
@@ -22,6 +26,8 @@ import {
 import {
   buildEndCovers,
   buildEndWindings,
+  buildIpmVMagnets,
+  buildOilSprayRings,
   buildReferenceChassis,
   buildRotorCore,
   buildShaftDetails,
@@ -58,6 +64,9 @@ interface MotorViewerProps {
   viewRequest?: { mode: ViewMode; token: number };
   pathRevealToken: number;
   bottleneckHighlightToken?: number;
+  rotorTopology?: RotorTopology;
+  coolingArchitecture?: CoolingArchitecture;
+  lang?: "zh" | "en";
   onSelectPart: (part: MotorPartId) => void;
 }
 
@@ -428,6 +437,9 @@ export default function MotorViewer({
   viewRequest,
   pathRevealToken,
   bottleneckHighlightToken = 0,
+  rotorTopology = "spm",
+  coolingArchitecture = "water_jacket",
+  lang = "zh",
   onSelectPart,
 }: MotorViewerProps) {
   const hostRef = useRef<HTMLDivElement>(null);
@@ -1059,6 +1071,7 @@ export default function MotorViewer({
       geometry,
       isHalf,
       isSection ? halfCore : undefined,
+      rotorTopology,
     );
     if (isSection) rotorGeometry.translate(0, 0, -halfCore / 2);
     if (radialThermalColors && result) {
@@ -1072,22 +1085,31 @@ export default function MotorViewer({
     addMesh("rotorIron", rotorGeometry, rotorMaterial);
 
     const polePitch = (Math.PI * 2) / geometry.poles;
-    const magnetGeometries: THREE.BufferGeometry[] = [];
-    for (let pole = 0; pole < geometry.poles; pole += 1) {
-      const angle = pole * polePitch;
-      if (isHalf && !keptInHalfSection(angle)) continue;
-      magnetGeometries.push(
-        alignSectionGeometry(
-          annularSector(
-            d.rotorOuterRadiusMm - 3.1,
-            d.rotorOuterRadiusMm - 0.45,
-            angle - polePitch * 0.37,
-            angle + polePitch * 0.37,
+    const magnetGeometries: THREE.BufferGeometry[] =
+      rotorTopology === "ipm_v"
+        ? buildIpmVMagnets(
+            geometry,
+            isHalf,
             isSection ? depth : geometry.coreLengthMm - 1,
+          ).map((slab) => alignSectionGeometry(slab, 0.05))
+        : [];
+    if (rotorTopology !== "ipm_v") {
+      for (let pole = 0; pole < geometry.poles; pole += 1) {
+        const angle = pole * polePitch;
+        if (isHalf && !keptInHalfSection(angle)) continue;
+        magnetGeometries.push(
+          alignSectionGeometry(
+            annularSector(
+              d.rotorOuterRadiusMm - 3.1,
+              d.rotorOuterRadiusMm - 0.45,
+              angle - polePitch * 0.37,
+              angle + polePitch * 0.37,
+              isSection ? depth : geometry.coreLengthMm - 1,
+            ),
+            0.05,
           ),
-          0.05,
-        ),
-      );
+        );
+      }
     }
     addMergedMesh("magnet", magnetGeometries, magnetMaterial);
 
@@ -1366,11 +1388,75 @@ export default function MotorViewer({
       addMesh("winding", endWindings.bindings, bindingMaterial);
       addMesh("winding", endWindings.welds, weldMaterial);
 
-      waterwayBuild.segments.forEach((segment, index) => {
-        const mesh = addMesh("coolant", segment, coolantMaterials[index]);
-        mesh.userData.segmentIndex = index;
-        mesh.userData.localTemperatureC = segmentTemperatures[index];
-      });
+      if (coolingArchitecture !== "water_jacket") {
+        const sprayRingMaterial = new THREE.MeshStandardMaterial({
+          color: renderMode === "metal" ? 0xd9a85b : 0xf0a843,
+          metalness: 0.78,
+          roughness: 0.25,
+          clippingPlanes: isSection
+            ? [SECTION_CLIP_PLANE]
+            : isHalf
+              ? HALF_CLIP_PLANES
+              : [],
+          clipIntersection: isHalf,
+        });
+        const sprayManifold = addMesh(
+          "coolant",
+          buildOilSprayRings(geometry, isHalf, isSection),
+          sprayRingMaterial,
+        );
+        sprayManifold.userData.localTemperatureC = result?.inletC ?? 35;
+
+        const jetDropGeo = new THREE.SphereGeometry(1.25, 8, 8);
+        const jetDropMat = new THREE.MeshBasicMaterial({
+          color: 0xffb94a,
+          clippingPlanes: isSection
+            ? [SECTION_CLIP_PLANE]
+            : isHalf
+              ? HALF_CLIP_PLANES
+              : [],
+          clipIntersection: isHalf,
+        });
+        const ringR = d.statorInnerRadiusMm + geometry.slotDepthMm * 0.72;
+        const targetR = d.statorInnerRadiusMm + geometry.slotDepthMm * 0.36;
+        const spraySides: Array<-1 | 1> = isSection ? [-1] : [-1, 1];
+        for (const side of spraySides) {
+          const zNoz = side * (halfCore + 14.5);
+          const zCrown = side * (halfCore + 7.5);
+          for (let j = 0; j < 8; j += 1) {
+            const ang = (j * Math.PI * 2) / 8 + Math.PI / 8;
+            if (isHalf && !keptInHalfSection(ang)) continue;
+            const jetPath = [
+              new THREE.Vector3(
+                ringR * Math.cos(ang),
+                ringR * Math.sin(ang),
+                zNoz,
+              ),
+              new THREE.Vector3(
+                targetR * Math.cos(ang),
+                targetR * Math.sin(ang),
+                zCrown,
+              ),
+            ];
+            const drop = new THREE.Mesh(jetDropGeo, jetDropMat);
+            drop.userData.isFlowMarker = true;
+            partGroup("coolant").add(drop);
+            flowMarkers.push({
+              mesh: drop,
+              path: jetPath,
+              offset: (j / 8 + (side > 0 ? 0.5 : 0)) % 1,
+            });
+          }
+        }
+      }
+
+      if (coolingArchitecture !== "oil_spray") {
+        waterwayBuild.segments.forEach((segment, index) => {
+          const mesh = addMesh("coolant", segment, coolantMaterials[index]);
+          mesh.userData.segmentIndex = index;
+          mesh.userData.localTemperatureC = segmentTemperatures[index];
+        });
+      }
       if (isHalf) {
         const capMaterial = coolantMaterials[4];
         const capHole = waterwayBuild.sectionHoles[0];
@@ -1456,18 +1542,20 @@ export default function MotorViewer({
             : [],
         clipIntersection: isHalf,
       });
-      waterwayBuild.paths.forEach((path, branch) => {
-        for (let index = 0; index < 7; index += 1) {
-          const marker = new THREE.Mesh(markerGeometry, markerMaterial);
-          marker.userData.isFlowMarker = true;
-          partGroup("coolant").add(marker);
-          flowMarkers.push({
-            mesh: marker,
-            path: path.points,
-            offset: index / 7 + branch * 0.035,
-          });
-        }
-      });
+      if (coolingArchitecture !== "oil_spray") {
+        waterwayBuild.paths.forEach((path, branch) => {
+          for (let index = 0; index < 7; index += 1) {
+            const marker = new THREE.Mesh(markerGeometry, markerMaterial);
+            marker.userData.isFlowMarker = true;
+            partGroup("coolant").add(marker);
+            flowMarkers.push({
+              mesh: marker,
+              path: path.points,
+              offset: index / 7 + branch * 0.035,
+            });
+          }
+        });
+      }
       const first = waterwayBuild.paths[0].points[0];
       const last = waterwayBuild.paths[0].points.at(-1)!;
       const hole = waterwayBuild.sectionHoles[0];
@@ -1855,6 +1943,8 @@ export default function MotorViewer({
     isCalculating,
     colorMaxC,
     renderMode,
+    rotorTopology,
+    coolingArchitecture,
   ]);
 
   useEffect(() => {
@@ -1918,30 +2008,48 @@ export default function MotorViewer({
       data-waterway-topology={waterway.topology}
       data-waterway-branches={waterway.parallelPaths}
       data-wire-type={materials.wireType}
+      data-rotor-topology={rotorTopology}
+      data-cooling-architecture={coolingArchitecture}
     >
       <div className="viewer-topbar">
         <div>
           <span className="eyebrow">PARAMETRIC THERMAL LAB</span>
-          <h2>内转子水冷 PMSM</h2>
+          <h2>
+            {lang === "en"
+              ? `${rotorTopology === "ipm_v" ? "IPM V-Rotor" : "SPM"} ${
+                  coolingArchitecture === "oil_spray"
+                    ? "Oil-Spray"
+                    : coolingArchitecture === "hybrid_jacket_spray"
+                      ? "Hybrid Jacket+Spray"
+                      : "Water-Jacket"
+                } PMSM`
+              : `内转子${rotorTopology === "ipm_v" ? " V型内置永磁 (IPM)" : "水冷"} PMSM${
+                  coolingArchitecture === "oil_spray"
+                    ? " · 端部喷油直冷"
+                    : coolingArchitecture === "hybrid_jacket_spray"
+                      ? " · 油水复合直冷"
+                      : ""
+                }`}
+          </h2>
         </div>
         <div className="segmented" aria-label="模型显示模式">
           <button
             className={viewMode === "assembled" ? "active" : ""}
             onClick={() => selectViewMode("assembled")}
           >
-            整机
+            {lang === "en" ? "Assembled" : "整机"}
           </button>
           <button
             className={viewMode === "section" ? "active" : ""}
             onClick={() => selectViewMode("section")}
           >
-            中段横剖
+            {lang === "en" ? "Mid-Cut" : "中段横剖"}
           </button>
           <button
             className={viewMode === "half" ? "active" : ""}
             onClick={() => selectViewMode("half")}
           >
-            轴向半剖
+            {lang === "en" ? "120° Half-Cut" : "轴向半剖"}
           </button>
         </div>
       </div>
@@ -1960,11 +2068,18 @@ export default function MotorViewer({
       <div className="isolate-bar" aria-label="部件独立显示">
         {(
           [
-            ["all", "全部总成"],
-            ["winding", "仅看绕组"],
-            ["waterway", "仅看水套水路"],
-            ["stator", "仅看定子铁芯"],
-            ["rotor", "仅看转子总成"],
+            ["all", lang === "en" ? "All Assemblies" : "全部总成"],
+            ["winding", lang === "en" ? "Winding Only" : "仅看绕组"],
+            [
+              "waterway",
+              lang === "en"
+                ? "Cooling Loop"
+                : coolingArchitecture === "oil_spray"
+                  ? "仅看喷油环路"
+                  : "仅看水套水路",
+            ],
+            ["stator", lang === "en" ? "Stator Core" : "仅看定子铁芯"],
+            ["rotor", lang === "en" ? "Rotor & Magnets" : "仅看转子总成"],
           ] as const
         ).map(([mode, label]) => (
           <button

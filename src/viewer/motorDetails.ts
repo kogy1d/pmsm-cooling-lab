@@ -4,6 +4,7 @@ import { deriveGeometry, PREVIEW_COLORS, type MotorGeometry } from "./geometry";
 import { temperatureToThreeColor } from "../thermal/colorScale";
 import type { NodeTemperatures } from "../thermal/types";
 import type { WireType } from "../thermal/materials";
+import type { RotorTopology } from "../thermal/engineeringModel";
 import type { Topology, WaterwayConfig } from "../thermal/hydraulics";
 
 const TAU = Math.PI * 2;
@@ -1148,16 +1149,186 @@ export function buildWaterwaySweeps(
   };
 }
 
+interface VMagnetLegSpec {
+  centerX: number;
+  centerY: number;
+  angleRad: number;
+  magnetLengthMm: number;
+  magnetThicknessMm: number;
+  pocketLengthMm: number;
+  pocketThicknessMm: number;
+}
+
+function rectCorners2D(
+  cx: number,
+  cy: number,
+  angleRad: number,
+  lengthMm: number,
+  thicknessMm: number,
+): Array<[number, number]> {
+  const ux = Math.cos(angleRad);
+  const uy = Math.sin(angleRad);
+  const nx = -uy;
+  const ny = ux;
+  const hl = lengthMm / 2;
+  const ht = thicknessMm / 2;
+  return [
+    [cx - ux * hl - nx * ht, cy - uy * hl - ny * ht],
+    [cx + ux * hl - nx * ht, cy + uy * hl - ny * ht],
+    [cx + ux * hl + nx * ht, cy + uy * hl + ny * ht],
+    [cx - ux * hl + nx * ht, cy - uy * hl + ny * ht],
+  ];
+}
+
+function computeIpmVLegs(
+  geometry: MotorGeometry,
+  rotorRadiusMm: number,
+  innerRadiusMm: number,
+): VMagnetLegSpec[] {
+  const radialSpan = rotorRadiusMm - innerRadiusMm;
+  if (radialSpan < 6) return [];
+  const polePitch = TAU / geometry.poles;
+  const rInnerPivot = innerRadiusMm + radialSpan * 0.53;
+  const rOuterTip = rotorRadiusMm - Math.max(1.0, radialSpan * 0.055);
+  const magnetThicknessMm = clamp(radialSpan * 0.095, 1.5, 3.4);
+  const specs: VMagnetLegSpec[] = [];
+
+  for (let pole = 0; pole < geometry.poles; pole += 1) {
+    const poleAngle = pole * polePitch;
+    for (const sign of [-1, 1] as const) {
+      const a0 = poleAngle + sign * polePitch * 0.055;
+      const a1 = poleAngle + sign * polePitch * 0.34;
+      const x0 = rInnerPivot * Math.cos(a0);
+      const y0 = rInnerPivot * Math.sin(a0);
+      const x1 = rOuterTip * Math.cos(a1);
+      const y1 = rOuterTip * Math.sin(a1);
+      const dx = x1 - x0;
+      const dy = y1 - y0;
+      const fullLen = Math.hypot(dx, dy);
+      if (fullLen < 3.2) continue;
+      const pocketLengthMm = fullLen * 0.96;
+      const magnetLengthMm = fullLen * 0.76;
+      specs.push({
+        centerX: (x0 + x1) / 2,
+        centerY: (y0 + y1) / 2,
+        angleRad: Math.atan2(dy, dx),
+        magnetLengthMm,
+        magnetThicknessMm,
+        pocketLengthMm,
+        pocketThicknessMm: magnetThicknessMm + 0.95,
+      });
+    }
+  }
+  return specs;
+}
+
+function cornersClearHalfSection(
+  corners: ReadonlyArray<[number, number]>,
+  innerRadius: number,
+  outerRadius: number,
+): boolean {
+  return corners.every(([x, y]) => {
+    const r = Math.hypot(x, y);
+    if (r <= innerRadius + 0.5 || r >= outerRadius - 0.5) return false;
+    const ang = Math.atan2(y, x);
+    return (
+      keptInHalfSection(ang) &&
+      holeClearsHalfSectionCuts(x, y, 0.4, innerRadius, outerRadius)
+    );
+  });
+}
+
+export function buildIpmVMagnets(
+  geometry: MotorGeometry,
+  halfSection = false,
+  axialLengthMm?: number,
+): THREE.BufferGeometry[] {
+  const d = deriveGeometry(geometry);
+  const radius = d.rotorOuterRadiusMm - 0.14;
+  const innerRadius = d.shaftRadiusMm + 0.25;
+  const legs = computeIpmVLegs(geometry, radius, innerRadius);
+  const depth = axialLengthMm ?? Math.max(1, geometry.coreLengthMm - 1);
+  const meshes: THREE.BufferGeometry[] = [];
+
+  for (const leg of legs) {
+    const corners = rectCorners2D(
+      leg.centerX,
+      leg.centerY,
+      leg.angleRad,
+      leg.magnetLengthMm,
+      leg.magnetThicknessMm,
+    );
+    if (halfSection && !cornersClearHalfSection(corners, innerRadius, radius)) {
+      continue;
+    }
+    const shape = new THREE.Shape();
+    corners.forEach(([x, y], idx) => {
+      if (idx === 0) shape.moveTo(x, y);
+      else shape.lineTo(x, y);
+    });
+    shape.closePath();
+    meshes.push(extrudeCentered(shape, depth));
+  }
+  return meshes;
+}
+
+export function buildOilSprayRings(
+  geometry: MotorGeometry,
+  halfSection = false,
+  sectionOnlyRear = false,
+): THREE.BufferGeometry {
+  const d = deriveGeometry(geometry);
+  const ringRadius = d.statorInnerRadiusMm + geometry.slotDepthMm * 0.72;
+  const tubeRadius = clamp(geometry.jacketThicknessMm * 0.16, 1.3, 2.4);
+  const halfCore = geometry.coreLengthMm / 2;
+  const sides: Array<-1 | 1> = sectionOnlyRear ? [-1] : [-1, 1];
+  const parts: THREE.BufferGeometry[] = [];
+
+  for (const side of sides) {
+    const zRing = side * (halfCore + 15.5);
+    const arcSpan = halfSection ? (Math.PI * 4) / 3 : TAU;
+    const torus = new THREE.TorusGeometry(ringRadius, tubeRadius, 12, 56, arcSpan);
+    if (halfSection) torus.rotateZ((Math.PI * 5) / 6);
+    torus.translate(0, 0, zRing);
+    parts.push(torus);
+
+    const nozzleCount = 16;
+    for (let i = 0; i < nozzleCount; i += 1) {
+      const ang = (i * TAU) / nozzleCount + Math.PI / nozzleCount;
+      if (halfSection && !keptInHalfSection(ang)) continue;
+      const nozzle = new THREE.CylinderGeometry(0.65, 0.95, 4.2, 10);
+      nozzle.rotateX(Math.PI / 2);
+      nozzle.translate(
+        ringRadius * Math.cos(ang),
+        ringRadius * Math.sin(ang),
+        zRing - side * 2.4,
+      );
+      parts.push(nozzle);
+    }
+  }
+  return mergeMeshGeometries(parts, {
+    part: "oilSprayManifold",
+    ringCount: sides.length,
+  });
+}
+
 export function buildRotorCore(
   geometry: MotorGeometry,
   halfSection = false,
   axialLengthMm?: number,
+  rotorTopology: RotorTopology = "spm",
 ): THREE.BufferGeometry {
   const d = deriveGeometry(geometry);
-  const radius = d.rotorOuterRadiusMm - 0.3;
+  const isIpm = rotorTopology === "ipm_v";
+  const radius = d.rotorOuterRadiusMm - (isIpm ? 0.14 : 0.3);
   const innerRadius = d.shaftRadiusMm + 0.25;
-  const holeRadius = clamp(radius * 0.105, 2.5, 8);
-  const holeOrbit = (d.shaftRadiusMm + radius) / 2;
+  const radialSpan = radius - innerRadius;
+  const holeRadius = isIpm
+    ? clamp(radialSpan * 0.105, 1.8, 5.2)
+    : clamp(radius * 0.105, 2.5, 8);
+  const holeOrbit = isIpm
+    ? innerRadius + radialSpan * 0.27
+    : (d.shaftRadiusMm + radius) / 2;
   const shape = new THREE.Shape();
   if (halfSection) {
     const startAngle = (Math.PI * 5) / 6;
@@ -1189,6 +1360,32 @@ export function buildRotorCore(
     shape.holes.push(circlePath(x, y, holeRadius));
     holeCount += 1;
   }
+  let vPocketCount = 0;
+  if (isIpm) {
+    const legs = computeIpmVLegs(geometry, radius, innerRadius);
+    for (const leg of legs) {
+      const corners = rectCorners2D(
+        leg.centerX,
+        leg.centerY,
+        leg.angleRad,
+        leg.pocketLengthMm,
+        leg.pocketThicknessMm,
+      );
+      if (halfSection && !cornersClearHalfSection(corners, innerRadius, radius)) {
+        continue;
+      }
+      // Clockwise winding for THREE.Shape hole path
+      const hole = new THREE.Path();
+      for (let idx = corners.length - 1; idx >= 0; idx -= 1) {
+        const [x, y] = corners[idx];
+        if (idx === corners.length - 1) hole.moveTo(x, y);
+        else hole.lineTo(x, y);
+      }
+      hole.closePath();
+      shape.holes.push(hole);
+      vPocketCount += 1;
+    }
+  }
   const extrudeDepth =
     axialLengthMm ?? Math.max(1, geometry.coreLengthMm - 0.8);
   const rotor = extrudeCentered(
@@ -1198,7 +1395,9 @@ export function buildRotorCore(
   );
   rotor.userData = {
     part: "rotorCore",
+    rotorTopology,
     holeCount,
+    vPocketCount,
     shaftHoleCount: 1,
     holeRadiusMm: holeRadius,
     holeOrbitRadiusMm: holeOrbit,

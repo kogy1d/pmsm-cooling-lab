@@ -5415,3 +5415,136 @@ select,
     transform: none;
   }
 }
+
+/* v2.0 Industrial Archetypes, Rotor/Cooling Topology & Bilingual Controls */
+.header-actions .lang-switch-btn {
+  font-family: var(--font-mono, monospace);
+  font-weight: 600;
+  color: #0b7a75;
+  border-color: #9ecac5;
+  background: #f0faf8;
+}
+.industrial-preset-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  padding: 10px 22px;
+  background: #f6f9f9;
+  border-bottom: 1px solid #e1eaec;
+  overflow-x: auto;
+}
+.industrial-preset-label {
+  display: inline-flex;
+  align-items: center;
+  font-size: var(--fs-xs);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #46646e;
+  white-space: nowrap;
+  padding-right: 4px;
+}
+.industrial-preset-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(210px, 1fr));
+  gap: 8px;
+  flex: 1;
+}
+.industrial-preset-chip {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid #d9e4e6;
+  background: #ffffff;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+}
+.industrial-preset-chip:hover {
+  border-color: #7abbb5;
+  background: #f9fdfc;
+}
+.industrial-preset-chip.active {
+  border-color: #0b8c87;
+  background: linear-gradient(180deg, #effaf8 0%, #ffffff 100%);
+  box-shadow: 0 4px 14px rgba(11, 140, 135, 0.11);
+}
+.industrial-preset-chip .preset-badge {
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  color: #0b7a75;
+  background: #e4f5f2;
+  padding: 2px 7px;
+  border-radius: 999px;
+}
+.industrial-preset-chip strong {
+  font-size: var(--fs-xs);
+  color: #1c3842;
+  line-height: 1.3;
+}
+.industrial-preset-chip small {
+  font-size: 11px;
+  color: #748991;
+  line-height: 1.3;
+}
+.architecture-quick-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  border: 1px solid #d5e5e3;
+  background: linear-gradient(180deg, #f3faf9 0%, #fbfdfd 100%);
+}
+.cooling-arch-buttons {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+}
+.cooling-arch-buttons button {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 7px 5px;
+  border-radius: 8px;
+  border: 1px solid #d8e4e6;
+  background: #ffffff;
+  color: #536e77;
+  cursor: pointer;
+}
+.cooling-arch-buttons button strong {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.cooling-arch-buttons button small {
+  font-size: 10px;
+  color: #879ba2;
+}
+.cooling-arch-buttons button.active {
+  border-color: #0b8c87;
+  background: #0b8c87;
+  color: #ffffff;
+}
+.cooling-arch-buttons button.active small {
+  color: rgba(255, 255, 255, 0.84);
+}
+@media (max-width: 960px) {
+  .industrial-preset-list {
+    grid-template-columns: repeat(2, minmax(165px, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .industrial-preset-bar {
+    flex-direction: column;
+    padding: 8px 12px;
+  }
+  .industrial-preset-list {
+    grid-template-columns: 1fr 1fr;
+  }
+}

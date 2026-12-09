@@ -1,6 +1,6 @@
 {
   "name": "pmsm-cooling-lab",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Interactive browser-based 3D PMSM water-jacket thermal lab with 7-node energy-conserving LPTN, parametric Hairpin stator cutaway, pump P-Q coupling, and analytical benchmarks.",
   "license": "Apache-2.0",
   "author": "kogy1d",

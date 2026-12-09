@@ -5,11 +5,11 @@
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-GitHub_Pages-0b8c87?style=for-the-badge)](https://kogy1d.github.io/pmsm-cooling-lab/)
 [![CI & Pages](https://img.shields.io/github/actions/workflow/status/kogy1d/pmsm-cooling-lab/deploy.yml?branch=main&style=for-the-badge&label=CI_%26_Deploy)](https://github.com/kogy1d/pmsm-cooling-lab/actions)
-[![Unit Tests](https://img.shields.io/badge/Tests-294_Passing-176855?style=for-the-badge)](./tests)
+[![Unit Tests](https://img.shields.io/badge/Tests-299_Passing-176855?style=for-the-badge)](./tests)
 [![Benchmarks](https://img.shields.io/badge/Analytical_Benchmarks-5%2F5_Verified-d97757?style=for-the-badge)](./src/thermal)
 [![License](https://img.shields.io/badge/License-Apache_2.0-1e1b18?style=for-the-badge)](./LICENSE)
 
-**Zero-install, browser-native 3D thermal workbench** combining a strictly energy-conserving **7-node Lumped Parameter Thermal Network (LPTN)**, parametric **Three.js Hairpin & round-wire stator cutaways**, **centrifugal pump $P\text{–}Q$ coupling**, and **live analytical benchmark verification**—all solving asynchronously in a Web Worker in milliseconds.
+**Zero-install, browser-native 3D e-drive thermal pre-screening workbench (`v2.0`)** combining a strictly energy-conserving **7-node Lumped Parameter Thermal Network (LPTN)**, **SPM & buried V-shape IPM rotor topologies**, **indirect water-jacket vs. direct ATF end-winding oil-spray & hybrid cooling**, **4 industrial motor archetypes (`15 kW` / `150 kW 800V EV` / `45 kW FSAE` / `95 kW eVTOL`)**, **pump $P\text{–}Q$ coupling**, **CSV datasheet export**, and **bilingual (`中文 / EN`) UI**.
 
 [**🚀 Launch Interactive Lab**](https://kogy1d.github.io/pmsm-cooling-lab/) · [**简体中文说明**](#-中文介绍与工程说明) · [**Physics & Verification**](#-mathematical-formulation--analytical-verification)
 
@@ -64,8 +64,11 @@ Commercial conjugate-heat-transfer CFD / FEA suites require tens of gigabytes an
 
 **PMSM 水套冷却交互实验室** 是一款纯前端、零后端、免登录的永磁同步电机（PMSM）水冷热管理三维数字孪生与一阶工程初筛工作台。打开浏览器即可在 1 秒内剖开三维电机，亲手验证「外部水冷对流」与「内部 `0.3 mm` 槽绝缘导热」谁才是真正的散热咽喉。
 
-### 核心能力一览
-- **7 节点严格能量守恒热网络 + 水泵 $P\text{–}Q$ 联立**：涵盖绕组、定子齿、定子轭、转子铁芯、永磁体、水套壁、机壳 7 个节点，支持独立稳态与 `0–1800 s` 瞬态回放（稳态/瞬态功率闭合残差 `< 1e-12 W`），耦合铜阻温漂、发卡扁线交流涡流、永磁体退磁补流及 `40 / 80 / 150 W` 电子水泵工作点二分求解。
+### 核心能力一览（v2.0 工业应用预览版）
+- **SPM 表贴式 vs. 车规 IPM 内置 V 型永磁双转子磁路**：三维横剖/半剖与转子独显实时呈现 8 极 16 块斜置 V 型磁钢、隔磁空气槽与极靴磁桥几何，物理内核同步耦合极靴谐波屏蔽对永磁体涡流损耗（`-62%`）、磁桥附加铁耗与埋入式双面导热热阻的真实影响。
+- **跨代冷却架构（机壳水套 / 端部喷油直冷 / 油水复合直冷）+ 车规 ATF 导热油物性库**：内置 `DEXRON-VI` 电驱导热润滑油 `5–95 ℃` 变物性表，三维场景同步渲染双端 CNC 喷油环路与油雾射流，7 节点热流网动态绘制「绕过 `0.3 mm` 槽绝缘直通冷却液」的旁路热流分支。
+- **四大工业原型机基准库 & CSV 节点热平衡数据单导出**：一键切换 `15 kW 基准样机`、`150 kW 乘用车 800V 扁线主驱`、`45 kW FSAE 方程式高转电机`、`95 kW eVTOL 航空推进电机`，支持一键导出带 UTF-8 BOM 的 CSV 热平衡与流阻数据表（直通 Excel / MATLAB），并支持顶栏 `中文 / EN` 双语界面切换。
+- **7 节点严格能量守恒热网络 + 水泵 $P\text{–}Q$ 联立**：涵盖绕组、定子齿、定子轭、转子铁芯、永磁体、水套壁、机壳 7 个节点，支持独立稳态与 `0–1800 s` 瞬态回放（稳态/瞬态功率闭合残差 `< 1e-12 W`），耦合铜阻温漂、发卡扁线交流涡流、永磁体退磁补流及 `40 / 80 / 150 W` 电子泵工作点二分求解。
 - **参数化三维电机与五大总成独立拆解**：支持 `整机透视 / z≤0 中段实心横剖 / 120° 轴向半剖` 以及 `全部总成 / 仅看绕组 / 仅看水套水路 / 仅看定子铁芯 / 仅看转子总成`，内置双层圆线叠绕与车规双层反向斜交发卡扁线（Hairpin）皇冠几何。
 - **「先预测、后验证」探究实验与双账本控制变量拆解**：严格分离环氧真空灌封带来的「纯导热真实降温（`−76.8 K`）」与「绝缘耐温红线上移（`+25.0 K`）」两笔独立收益，点击瓶颈色条可一键三维横剖定位定子槽绝缘层。
 - **工程反向初筛工具箱**：`~30 ms` 遍历 48 种工艺组合自动推荐 Top-3 方案、24 工况点 S1 持续转矩/功率双轴外特性包络、断水跛行生存时间、过冷沸腾裕度、`3σ` 制造公差敏感度与台架双温点反演标定。

@@ -1,4 +1,4 @@
-export type CoolantId = 'water' | 'dowtherm_sr1_50';
+export type CoolantId = 'water' | 'dowtherm_sr1_50' | 'atf_oil';
 
 export interface CoolantProperties {
   densityKgM3: number;
@@ -14,6 +14,7 @@ interface CoolantPropertyPoint extends CoolantProperties {
 export const COOLANT_LABELS: Record<CoolantId, string> = {
   water: '水',
   dowtherm_sr1_50: 'Dowtherm SR-1（50% 乙二醇）',
+  atf_oil: '车规 ATF 电驱导热油（DEXRON-VI）',
 };
 
 // Ten-degree teaching tables. Each property is monotonic over 5–95 °C;
@@ -43,6 +44,18 @@ const COOLANT_TABLES: Record<CoolantId, readonly CoolantPropertyPoint[]> = {
     { tempC: 75, densityKgM3: 1045.6, specificHeatJKgK: 3410, thermalConductivityWmK: 0.374, viscosityPaS: 1.15e-3 },
     { tempC: 85, densityKgM3: 1040.2, specificHeatJKgK: 3424, thermalConductivityWmK: 0.369, viscosityPaS: 0.99e-3 },
     { tempC: 95, densityKgM3: 1034.7, specificHeatJKgK: 3438, thermalConductivityWmK: 0.364, viscosityPaS: 0.86e-3 },
+  ],
+  atf_oil: [
+    { tempC: 5, densityKgM3: 866.0, specificHeatJKgK: 1895, thermalConductivityWmK: 0.144, viscosityPaS: 48.0e-3 },
+    { tempC: 15, densityKgM3: 859.5, specificHeatJKgK: 1932, thermalConductivityWmK: 0.142, viscosityPaS: 29.5e-3 },
+    { tempC: 25, densityKgM3: 853.0, specificHeatJKgK: 1970, thermalConductivityWmK: 0.141, viscosityPaS: 19.2e-3 },
+    { tempC: 35, densityKgM3: 846.5, specificHeatJKgK: 2008, thermalConductivityWmK: 0.139, viscosityPaS: 13.4e-3 },
+    { tempC: 45, densityKgM3: 840.0, specificHeatJKgK: 2046, thermalConductivityWmK: 0.138, viscosityPaS: 9.60e-3 },
+    { tempC: 55, densityKgM3: 833.5, specificHeatJKgK: 2084, thermalConductivityWmK: 0.136, viscosityPaS: 7.20e-3 },
+    { tempC: 65, densityKgM3: 827.0, specificHeatJKgK: 2122, thermalConductivityWmK: 0.135, viscosityPaS: 5.55e-3 },
+    { tempC: 75, densityKgM3: 820.5, specificHeatJKgK: 2160, thermalConductivityWmK: 0.133, viscosityPaS: 4.40e-3 },
+    { tempC: 85, densityKgM3: 814.0, specificHeatJKgK: 2198, thermalConductivityWmK: 0.132, viscosityPaS: 3.58e-3 },
+    { tempC: 95, densityKgM3: 807.5, specificHeatJKgK: 2236, thermalConductivityWmK: 0.130, viscosityPaS: 2.96e-3 },
   ],
 };
 

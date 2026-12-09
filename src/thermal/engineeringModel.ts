@@ -86,7 +86,26 @@ export type ManualLossNodeId =
   "winding" | "statorTeeth" | "statorYoke" | "rotorIron" | "magnet";
 export type LossMode = "inferred" | "manual";
 export type LossModel = "standard" | "s1_map";
+export type RotorTopology = "spm" | "ipm_v";
+export type CoolingArchitecture =
+  | "water_jacket"
+  | "oil_spray"
+  | "hybrid_jacket_spray";
 export type { MissionProfileId } from "./mission";
+
+export const ROTOR_TOPOLOGY_LABELS: Readonly<Record<RotorTopology, string>> =
+  Object.freeze({
+    spm: "SPM 表贴式永磁转子",
+    ipm_v: "IPM 车规内置 V 型永磁转子",
+  });
+
+export const COOLING_ARCHITECTURE_LABELS: Readonly<
+  Record<CoolingArchitecture, string>
+> = Object.freeze({
+  water_jacket: "机壳水套间接冷却",
+  oil_spray: "端部喷油直冷（Oil Spray）",
+  hybrid_jacket_spray: "水套 + 端部喷油复合直冷",
+});
 
 export interface EngineeringConfig {
   readonly materials: MaterialSelection;
@@ -102,6 +121,8 @@ export interface EngineeringConfig {
   readonly contactResistanceScale: number;
   readonly missionProfileId: MissionProfileId;
   readonly lossModel: LossModel;
+  readonly rotorTopology?: RotorTopology;
+  readonly coolingArchitecture?: CoolingArchitecture;
 }
 
 export const DEFAULT_MANUAL_LOSSES: Readonly<Record<ManualLossNodeId, number>> =
@@ -140,17 +161,32 @@ export interface EngineeringSolveOptions {
   readonly config?: EngineeringConfig;
 }
 
+export function resolveRotorTopology(
+  config?: Pick<EngineeringConfig, "rotorTopology">,
+): RotorTopology {
+  return config?.rotorTopology ?? "spm";
+}
+
+export function resolveCoolingArchitecture(
+  config?: Pick<EngineeringConfig, "coolingArchitecture">,
+): CoolingArchitecture {
+  return config?.coolingArchitecture ?? "water_jacket";
+}
+
 interface PreparedModel {
   geometry: MotorGeometry;
   electrical: ElectricalConfig;
   config: EngineeringConfig;
   materials: MaterialSelection;
+  rotorTopology: RotorTopology;
+  coolingArchitecture: CoolingArchitecture;
   inletC: number;
   ambientC: number;
   flowLMin: number;
   hydraulics: HydraulicResult;
   uaEffective: number;
   waterConductance: number;
+  sprayConductance: number;
   scaling: GeometryScaleResult;
   capacities: Readonly<Record<NodeId, number>>;
   links: Readonly<
@@ -214,7 +250,9 @@ export function isDefaultEngineeringConfig(config: EngineeringConfig): boolean {
     sameNumber(config.slotResistanceScale, 1) &&
     sameNumber(config.contactResistanceScale, 1) &&
     config.missionProfileId === "standard_step" &&
-    config.lossModel === "standard"
+    config.lossModel === "standard" &&
+    resolveRotorTopology(config) === "spm" &&
+    resolveCoolingArchitecture(config) === "water_jacket"
   );
 }
 
@@ -292,6 +330,16 @@ function validateOptions(options: EngineeringSolveOptions): void {
     throw new ThermalInputError("不支持的任务剖面。");
   if (config.lossModel !== "standard" && config.lossModel !== "s1_map")
     throw new ThermalInputError("不支持的损耗模型。");
+  const rotorTopology = resolveRotorTopology(config);
+  if (rotorTopology !== "spm" && rotorTopology !== "ipm_v")
+    throw new ThermalInputError("不支持的转子磁路拓扑。");
+  const coolingArchitecture = resolveCoolingArchitecture(config);
+  if (
+    !["water_jacket", "oil_spray", "hybrid_jacket_spray"].includes(
+      coolingArchitecture,
+    )
+  )
+    throw new ThermalInputError("不支持的冷却架构。");
   getCoolantProperties(config.coolantId, inletC);
 }
 
@@ -360,15 +408,42 @@ function prepareModel(options: EngineeringSolveOptions): PreparedModel {
     electrical,
     materials: config.materials,
   });
+  const rotorTopology = resolveRotorTopology(config);
+  const coolingArchitecture = resolveCoolingArchitecture(config);
   const capacityFlowWPerK =
     (operating.hydraulics.coolant.densityKgM3 *
       operating.hydraulics.coolant.specificHeatJKgK *
       operating.flowLMin) /
     60000;
-  const uaEffective =
+  const uaJacketRaw =
     190 * (operating.hydraulics.uaWK / DEFAULT_WATER_UA_REFERENCE);
-  const waterConductance =
-    -capacityFlowWPerK * Math.expm1(-uaEffective / capacityFlowWPerK);
+  const coolant = operating.hydraulics.coolant;
+  const uaSprayRaw =
+    68 *
+    (operating.flowLMin / 4) ** 0.62 *
+    (coolant.thermalConductivityWmK / 0.139) ** 0.55 *
+    (13.4e-3 / coolant.viscosityPaS) ** 0.24 *
+    scaling.areaFactors.slotPerimeter;
+  let uaEffective = uaJacketRaw;
+  let waterConductance =
+    -capacityFlowWPerK * Math.expm1(-uaJacketRaw / capacityFlowWPerK);
+  let sprayConductance = 0;
+  if (coolingArchitecture === "oil_spray") {
+    const gSpray = 0.78 * capacityFlowWPerK;
+    const gSplash = 0.22 * capacityFlowWPerK;
+    const uaSplash = 0.26 * uaSprayRaw;
+    sprayConductance = -gSpray * Math.expm1(-uaSprayRaw / gSpray);
+    waterConductance = -gSplash * Math.expm1(-uaSplash / gSplash);
+    uaEffective = uaSprayRaw + uaSplash;
+  } else if (coolingArchitecture === "hybrid_jacket_spray") {
+    const gJacket = 0.68 * capacityFlowWPerK;
+    const gSpray = 0.32 * capacityFlowWPerK;
+    const uaJacketSplit = 0.82 * uaJacketRaw;
+    const uaSpraySplit = 0.58 * uaSprayRaw;
+    waterConductance = -gJacket * Math.expm1(-uaJacketSplit / gJacket);
+    sprayConductance = -gSpray * Math.expm1(-uaSpraySplit / gSpray);
+    uaEffective = uaJacketSplit + uaSpraySplit;
+  }
   const conductor = CONDUCTORS[config.materials.conductorId];
   const defaultConductor = CONDUCTORS.cu_t2;
   const capacities = Object.fromEntries(
@@ -377,7 +452,11 @@ function prepareModel(options: EngineeringSolveOptions): PreparedModel {
         node.id === "winding"
           ? (conductor.densityKgM3 * conductor.specificHeatJKgK) /
             (defaultConductor.densityKgM3 * defaultConductor.specificHeatJKgK)
-          : 1;
+          : rotorTopology === "ipm_v" && node.id === "rotorIron"
+            ? 1.06
+            : rotorTopology === "ipm_v" && node.id === "magnet"
+              ? 1.08
+              : 1;
       return [
         node.id,
         node.heatCapacityJPerK *
@@ -432,7 +511,9 @@ function prepareModel(options: EngineeringSolveOptions): PreparedModel {
     "rotorIron-magnet": {
       nodeA: "rotorIron",
       nodeB: "magnet",
-      resistanceKPerW: 0.14 / scaling.areaFactors.magnetContact,
+      resistanceKPerW:
+        ((rotorTopology === "ipm_v" ? 0.74 : 1) * 0.14) /
+        scaling.areaFactors.magnetContact,
     },
     "statorYoke-housing": {
       nodeA: "statorYoke",
@@ -454,12 +535,15 @@ function prepareModel(options: EngineeringSolveOptions): PreparedModel {
     electrical,
     config,
     materials: config.materials,
+    rotorTopology,
+    coolingArchitecture,
     inletC,
     ambientC,
     flowLMin: operating.flowLMin,
     hydraulics: operating.hydraulics,
     uaEffective,
     waterConductance,
+    sprayConductance,
     scaling,
     capacities,
     links,
@@ -469,6 +553,8 @@ function prepareModel(options: EngineeringSolveOptions): PreparedModel {
 }
 
 function baseLosses(model: PreparedModel): NodeHeatSources {
+  const rotorBridgeFactor = model.rotorTopology === "ipm_v" ? 1.18 : 1;
+  const magnetShieldFactor = model.rotorTopology === "ipm_v" ? 0.38 : 1;
   if (model.config.lossMode === "manual") {
     return {
       winding: model.config.manualLossesW.winding,
@@ -503,13 +589,14 @@ function baseLosses(model: PreparedModel): NodeHeatSources {
       winding: 600 * model.scaling.lossScaling.copperRatio20C,
       statorTeeth: ironTotal * (200 / 330),
       statorYoke: ironTotal * (130 / 330),
-      rotorIron: 40 * speedRatio,
+      rotorIron: 40 * speedRatio * rotorBridgeFactor,
       magnet:
         30 *
         model.scaling.volumeRatios.magnet *
         speedRatio ** 1.25 *
         Math.sqrt(model.scaling.lossScaling.currentRatio) *
-        magnet.eddyLossRatio,
+        magnet.eddyLossRatio *
+        magnetShieldFactor,
       housing: 0,
       jacketWall: 0,
     };
@@ -519,8 +606,8 @@ function baseLosses(model: PreparedModel): NodeHeatSources {
     winding: 600 * model.scaling.lossScaling.copperRatio20C,
     statorTeeth: ironTotal * (200 / 330),
     statorYoke: ironTotal * (130 / 330),
-    rotorIron: 40,
-    magnet: 30 * model.scaling.lossScaling.magnetEddyRatio,
+    rotorIron: 40 * rotorBridgeFactor,
+    magnet: 30 * model.scaling.lossScaling.magnetEddyRatio * magnetShieldFactor,
     housing: 0,
     jacketWall: 0,
   };
@@ -637,6 +724,10 @@ function matrixAndRhs(
   const jacketIndex = NODE_INDEX.jacketWall;
   matrix[jacketIndex][jacketIndex] += waterConductance;
   rhs[jacketIndex] += waterConductance * model.inletC;
+  if (model.sprayConductance > 0) {
+    matrix[NODE_INDEX.winding][NODE_INDEX.winding] += model.sprayConductance;
+    rhs[NODE_INDEX.winding] += model.sprayConductance * model.inletC;
+  }
   matrix[NODE_INDEX.winding][NODE_INDEX.winding] -= evaluated.windingSlopeWPerK;
   matrix[NODE_INDEX.winding][NODE_INDEX.magnet] -=
     evaluated.magnetCouplingWPerK;
@@ -685,14 +776,21 @@ function nodalResidual(
     model.housingAmbientResistanceKPerW;
   residual[NODE_INDEX.jacketWall] -=
     model.waterConductance * (temperatures.jacketWall - model.inletC);
+  if (model.sprayConductance > 0) {
+    residual[NODE_INDEX.winding] -=
+      model.sprayConductance * (temperatures.winding - model.inletC);
+  }
   return residual;
 }
 
 function waterBoundary(
   model: PreparedModel,
   jacketWallC: number,
+  windingC = jacketWallC,
 ): {
   waterHeatW: number;
+  jacketHeatW: number;
+  sprayHeatW: number;
   outletC: number;
   deltaTK: number;
   waterSegments: readonly WaterSegment[];
@@ -702,26 +800,43 @@ function waterBoundary(
       model.hydraulics.coolant.specificHeatJKgK *
       model.flowLMin) /
     60000;
-  const waterHeatW = model.waterConductance * (jacketWallC - model.inletC);
+  const jacketHeatW = model.waterConductance * (jacketWallC - model.inletC);
+  const sprayHeatW = model.sprayConductance * (windingC - model.inletC);
+  const waterHeatW = jacketHeatW + sprayHeatW;
   const outletC = model.inletC + waterHeatW / capacityFlow;
+  const fullDenominator = -Math.expm1(-model.uaEffective / capacityFlow);
   const waterSegments = Array.from(
     { length: WATER_SEGMENT_COUNT },
     (_, index) => {
       const fractionUA = (index + 1) / WATER_SEGMENT_COUNT;
-      const conductance =
-        -capacityFlow *
-        Math.expm1((-model.uaEffective * fractionUA) / capacityFlow);
+      if (model.sprayConductance === 0) {
+        const conductance =
+          -capacityFlow *
+          Math.expm1((-model.uaEffective * fractionUA) / capacityFlow);
+        return {
+          id: `water-segment-${index + 1}`,
+          fractionUA,
+          temperatureC:
+            model.inletC +
+            (conductance * (jacketWallC - model.inletC)) / capacityFlow,
+        };
+      }
+      const progress =
+        fullDenominator > 1e-12
+          ? -Math.expm1((-model.uaEffective * fractionUA) / capacityFlow) /
+            fullDenominator
+          : fractionUA;
       return {
         id: `water-segment-${index + 1}`,
         fractionUA,
-        temperatureC:
-          model.inletC +
-          (conductance * (jacketWallC - model.inletC)) / capacityFlow,
+        temperatureC: model.inletC + (outletC - model.inletC) * progress,
       };
     },
   );
   return {
     waterHeatW,
+    jacketHeatW,
+    sprayHeatW,
     outletC,
     deltaTK: outletC - model.inletC,
     waterSegments,
@@ -731,6 +846,7 @@ function waterBoundary(
 export function computeEndWindingDynamics(
   materials: MaterialSelection,
   wireType: WireType = materials.wireType,
+  coolingArchitecture: CoolingArchitecture = "water_jacket",
 ): {
   resistanceKPerW: number;
   steadyRisePerWattKW: number;
@@ -743,16 +859,24 @@ export function computeEndWindingDynamics(
   const wireFactor = WIRE_DEFINITIONS[wireType].hairpin ? 1.15 : 1;
   const fillFactor =
     0.85 + 0.15 * (materials.slotFillFactor / DEFAULT_MATERIALS.slotFillFactor);
+  const sprayFactor =
+    coolingArchitecture === "oil_spray"
+      ? 0.26
+      : coolingArchitecture === "hybrid_jacket_spray"
+        ? 0.35
+        : 1;
   const steadyRisePerWattKW =
     0.0295 *
     wireFactor *
     fillFactor *
-    (1 - 0.75 * process.endWindingCoefficient);
+    (1 - 0.75 * process.endWindingCoefficient) *
+    sprayFactor;
   const localOverhangR = steadyRisePerWattKW / 0.28;
   const capacitanceJK =
     360 * fillFactor * (1 + 0.3 * process.endWindingCoefficient);
+  const minTau = coolingArchitecture === "water_jacket" ? 22 : 12;
   const timeConstantS = Math.max(
-    22,
+    minTau,
     Math.min(60, localOverhangR * capacitanceJK),
   );
   return {
@@ -770,8 +894,13 @@ export function estimateEndWindingHotspotC(
   windingLossW: number,
   materials: MaterialSelection,
   wireType: WireType = materials.wireType,
+  coolingArchitecture: CoolingArchitecture = "water_jacket",
 ): number {
-  const dynamics = computeEndWindingDynamics(materials, wireType);
+  const dynamics = computeEndWindingDynamics(
+    materials,
+    wireType,
+    coolingArchitecture,
+  );
   return (
     windingMeanC +
     Math.min(dynamics.maximumRiseK, windingLossW * dynamics.steadyRisePerWattKW)
@@ -893,7 +1022,11 @@ function solveEngineeringSteadyAdvanced(
       `稳态节点残差 ${residual.toExponential(3)} W 超过 1e-8 相对门槛。`,
     );
   }
-  const water = waterBoundary(model, temperatures.jacketWall);
+  const water = waterBoundary(
+    model,
+    temperatures.jacketWall,
+    temperatures.winding,
+  );
   const airHeatW =
     (temperatures.housing - model.ambientC) /
     model.housingAmbientResistanceKPerW;
@@ -909,6 +1042,8 @@ function solveEngineeringSteadyAdvanced(
     temperatures.winding,
     evaluated.sources.winding,
     model.config.materials,
+    model.config.materials.wireType,
+    model.coolingArchitecture,
   );
   const insulation = INSULATIONS[model.config.materials.insulationId];
   const magnet = MAGNETS[model.config.materials.magnetId];
@@ -920,6 +1055,9 @@ function solveEngineeringSteadyAdvanced(
     outletC: water.outletC,
     deltaTK: water.deltaTK,
     waterHeatW: water.waterHeatW,
+    jacketHeatW: water.jacketHeatW,
+    sprayHeatW: water.sprayHeatW,
+    sprayConductanceWK: model.sprayConductance,
     airHeatW,
     waterSegments: water.waterSegments,
     residualW: residual,
@@ -948,7 +1086,11 @@ function solveEngineeringTransientAdvanced(
   const initialTemperatures = Object.fromEntries(
     NODE_DEFINITIONS.map((node) => [node.id, initialSolidC]),
   ) as NodeTemperatures;
-  const dynamics = computeEndWindingDynamics(model.config.materials);
+  const dynamics = computeEndWindingDynamics(
+    model.config.materials,
+    model.config.materials.wireType,
+    model.coolingArchitecture,
+  );
   let hotspotRise = 0;
   let temperatures = initialTemperatures;
   let inputJ = 0;
@@ -972,6 +1114,8 @@ function solveEngineeringTransientAdvanced(
           frameTemperatures.winding,
           sources.winding,
           model.config.materials,
+          model.config.materials.wireType,
+          model.coolingArchitecture,
         ) - frameTemperatures.winding;
       hotspotRise +=
         (targetRise - hotspotRise) *
@@ -985,6 +1129,9 @@ function solveEngineeringTransientAdvanced(
       outletC: water.outletC,
       deltaTK: water.deltaTK,
       waterHeatW: water.waterHeatW,
+      jacketHeatW: water.jacketHeatW,
+      sprayHeatW: water.sprayHeatW,
+      sprayConductanceWK: model.sprayConductance,
       airHeatW,
       storageW,
       nodeStorageW,
@@ -1010,7 +1157,11 @@ function solveEngineeringTransientAdvanced(
     initialProfileScale,
     initialProfileKind,
   );
-  const initialWater = waterBoundary(model, initialTemperatures.jacketWall);
+  const initialWater = waterBoundary(
+    model,
+    initialTemperatures.jacketWall,
+    initialTemperatures.winding,
+  );
   const initialAir =
     (initialTemperatures.housing - model.ambientC) /
     model.housingAmbientResistanceKPerW;
@@ -1051,7 +1202,11 @@ function solveEngineeringTransientAdvanced(
       profileScale,
       profileKind,
     );
-    const water = waterBoundary(model, temperatures.jacketWall);
+    const water = waterBoundary(
+      model,
+      temperatures.jacketWall,
+      temperatures.winding,
+    );
     const airHeatW =
       (temperatures.housing - model.ambientC) /
       model.housingAmbientResistanceKPerW;

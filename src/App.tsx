@@ -4,9 +4,17 @@ import {
   DEFAULT_ENGINEERING_CONFIG,
   DEFAULT_MANUAL_LOSSES,
   estimateEndWindingHotspotC,
+  resolveCoolingArchitecture,
+  resolveRotorTopology,
   solveEngineeringSteady,
   type EngineeringConfig,
 } from "./thermal/engineeringModel";
+import {
+  generateThermalCsvDatasheet,
+  INDUSTRIAL_PRESET_ORDER,
+  INDUSTRIAL_PRESETS,
+  type IndustrialPresetId,
+} from "./thermal/industrialPresets";
 import { computeEngineeringEnvelope } from "./thermal/envelope";
 import { INSULATIONS, MAGNETS, validateMaterials } from "./thermal/materials";
 import { validateWaterway } from "./thermal/hydraulics";
@@ -264,6 +272,9 @@ export default function App() {
   const [validationModalOpen, setValidationModalOpen] = useState(false);
   const [poePrediction, setPoePrediction] = useState<PoePrediction>();
   const [lockFClassLimit, setLockFClassLimit] = useState(false);
+  const [lang, setLang] = useState<"zh" | "en">("zh");
+  const [activeIndustrialPreset, setActiveIndustrialPreset] =
+    useState<IndustrialPresetId>("teaching_15kw");
   const importInputRef = useRef<HTMLInputElement>(null);
   const poeFlowSnapshots = useMemo(() => {
     const shared = {
@@ -676,6 +687,7 @@ export default function App() {
     setPlaying(false);
     setSelectedPart("winding");
     setActiveStory("daily");
+    setActiveIndustrialPreset("teaching_15kw");
     setLockFClassLimit(false);
     setTourRunning(false);
     setViewerCommand((current) => ({
@@ -686,6 +698,7 @@ export default function App() {
 
   const activateStory = (id: StoryId, automatic = false): EngineeringConfig => {
     if (!automatic) setTourRunning(false);
+    setActiveIndustrialPreset("teaching_15kw");
     const preset = STORY_PRESETS[id];
     const nextEngineering = cloneEngineering(preset.engineering);
     setGeometryDraft({ ...DEFAULT_GEOMETRY });
@@ -1207,6 +1220,68 @@ export default function App() {
     );
   };
 
+  const applyIndustrialPreset = (presetId: IndustrialPresetId) => {
+    setTourRunning(false);
+    const preset = INDUSTRIAL_PRESETS[presetId];
+    const nextEngineering = cloneEngineering(preset.engineering);
+    setActiveIndustrialPreset(presetId);
+    setGeometryDraft({ ...preset.geometry });
+    setGeometry({ ...preset.geometry });
+    setElectricalDraft({ ...preset.electrical });
+    setElectrical({ ...preset.electrical });
+    setBoundaryDraft({ ...preset.boundaries });
+    setBoundaries({ ...preset.boundaries });
+    setEngineeringDraft(nextEngineering);
+    setEngineering(nextEngineering);
+    setEngineeringA(cloneEngineering(preset.engineering));
+    setEngineeringMessage(undefined);
+    setExperimentMode("single");
+    setAbMode("flow");
+    setResultMode("steady");
+    setResultView(presetId === "teaching_15kw" ? "guide" : "engineering");
+    setColorMaxC(preset.colorMaxC);
+    setFlowLMin(preset.flowLMin);
+    setFlowDraft(preset.flowLMin.toFixed(1));
+    setFlowError(undefined);
+    setPlaying(false);
+    setSelectedPart("winding");
+    setLockFClassLimit(false);
+    if (presetId !== "teaching_15kw") setGuideOpen(false);
+    setViewerCommand((current) => ({
+      mode: presetId === "teaching_15kw" ? "assembled" : "half",
+      token: current.token + 1,
+    }));
+  };
+
+  const exportCsvDatasheet = () => {
+    const steadySnapshot = activeResult?.steady;
+    if (!steadySnapshot) {
+      setShareMessage(
+        lang === "en"
+          ? "Solver still computing; try exporting CSV in a moment."
+          : "当前工况正在求解，请稍候再导出 CSV。",
+      );
+      return;
+    }
+    const csv = generateThermalCsvDatasheet({
+      geometry,
+      electrical,
+      boundaries,
+      engineering: activeEngineering,
+      steady: steadySnapshot,
+    });
+    downloadText(
+      `pmsm-thermal-datasheet-${electrical.ratedPowerKw}kW.csv`,
+      csv,
+      "text/csv;charset=utf-8",
+    );
+    setShareMessage(
+      lang === "en"
+        ? "CSV thermal balance datasheet downloaded (Excel/MATLAB ready)."
+        : "已导出 CSV 节点热平衡数据单（可直接用 Excel / MATLAB 打开）。",
+    );
+  };
+
   useEffect(() => {
     if (!reportModalOpen) return;
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -1239,27 +1314,63 @@ export default function App() {
           </div>
           <div>
             <span>PMSM / COOLING LAB</span>
-            <strong>水套冷却交互实验室</strong>
+            <strong>
+              {lang === "en"
+                ? "E-Drive Thermal Workbench"
+                : "水套与喷油冷却交互实验室"}
+            </strong>
           </div>
         </div>
         <div className="header-center">
-          <span className="round-badge">参数化三维热网络教学与初筛实验室</span>
+          <span className="round-badge">
+            {lang === "en"
+              ? "3D Parametric LPTN & Pre-Screening Workbench"
+              : "参数化三维热网络教学与工业初筛工作台"}
+          </span>
           <span className="header-divider" />
-          <span>7 节点守恒热网络 · 工程安全包络 · 参数化三维</span>
+          <span>
+            {lang === "en"
+              ? "7-Node Conservation · SPM/IPM · Jacket & Oil-Spray"
+              : "7 节点严格守恒 · SPM/IPM 双转子 · 水套与喷油直冷"}
+          </span>
         </div>
         <div className="header-actions">
+          <button
+            type="button"
+            className="lang-switch-btn"
+            data-testid="lang-toggle"
+            onClick={() =>
+              setLang((current) => (current === "zh" ? "en" : "zh"))
+            }
+            title="切换中英文界面 / Toggle Chinese & English UI"
+          >
+            {lang === "zh" ? "EN / 中文" : "中文 / EN"}
+          </button>
           <button
             className={`tour-button ${tourRunning ? "running" : ""}`}
             onClick={tourRunning ? () => setTourRunning(false) : startTour}
           >
             {tourRunning
-              ? `■ 停止导览 · ${Math.round((tourElapsed / TOUR_DURATION_S) * 100)}%`
-              : "▶ 30秒自动导览"}
+              ? lang === "en"
+                ? `■ Stop · ${Math.round((tourElapsed / TOUR_DURATION_S) * 100)}%`
+                : `■ 停止导览 · ${Math.round((tourElapsed / TOUR_DURATION_S) * 100)}%`
+              : lang === "en"
+                ? "▶ 30s Auto Tour"
+                : "▶ 30秒自动导览"}
           </button>
           <button onClick={() => setValidationModalOpen(true)}>
-            📐 模型验证
+            {lang === "en" ? "📐 Benchmarks" : "📐 模型验证"}
           </button>
-          <button onClick={() => setReportModalOpen(true)}>📄 实验报告</button>
+          <button onClick={() => setReportModalOpen(true)}>
+            {lang === "en" ? "📄 Report" : "📄 实验报告"}
+          </button>
+          <button
+            type="button"
+            data-testid="export-csv-button"
+            onClick={exportCsvDatasheet}
+          >
+            {lang === "en" ? "📊 CSV Data" : "📊 导出 CSV"}
+          </button>
           <details className="more-tools">
             <summary>⋯ 更多工具</summary>
             <div className="more-tools-menu">
@@ -1322,18 +1433,25 @@ export default function App() {
       <section className="intro-bar">
         <div>
           <span className="intro-kicker">
-            高校《电机学》实验 & 电驱热管理初筛工作台 · 免装几十 GB
-            商业仿真，浏览器 1 秒剖开三维电机
+            {lang === "en"
+              ? "INDUSTRIAL E-DRIVE THERMAL PRE-SCREENING & TEACHING LAB · ZERO-INSTALL 3D BROWSER CAE"
+              : "工业电驱热管理初筛 & 高校《电机学》实验工作台 · 免装几十 GB 商业仿真，浏览器 1 秒剖开三维电机"}
           </span>
-          <h1>电机发高烧时，光把水流量开到最大管用吗？</h1>
+          <h1>
+            {lang === "en"
+              ? "When an e-motor overheats, is maxing out coolant flow enough?"
+              : "电机发高烧时，光把水流量开到最大管用吗？"}
+          </h1>
           <p className="intro-sub">
-            亲手拖动水流、剖开槽绝缘与水道拓扑，用 7
-            节点能量守恒模型验证「外部对流 vs 内部导热」的真实工程博弈
+            {lang === "en"
+              ? "Compare SPM vs. buried V-shape IPM rotors and indirect water jackets vs. direct ATF end-winding oil spray with a 7-node energy-conserving LPTN."
+              : "支持 SPM/IPM V型双转子与机壳水套/端部喷油直冷跨代对比，用 7 节点严格能量守恒模型定量初筛真实散热咽喉"}
           </p>
         </div>
         <div className="intro-facts">
           <span>
-            <b>{electrical.ratedPowerKw.toFixed(1)} kW</b> 轴端
+            <b>{electrical.ratedPowerKw.toFixed(1)} kW</b>{" "}
+            {lang === "en" ? "Shaft" : "轴端"}
           </span>
           <span>
             <b>{electrical.speedRpm.toFixed(0)}</b> r/min
@@ -1341,7 +1459,56 @@ export default function App() {
           <span>
             <b>{electrical.dcBusVoltageV.toFixed(0)} V</b> DC
           </span>
-          <span className="teaching-tag">一阶工程推演</span>
+          <span className="teaching-tag">
+            {resolveRotorTopology(activeEngineering) === "ipm_v"
+              ? "IPM V-Rotor"
+              : "SPM"}
+            {" · "}
+            {resolveCoolingArchitecture(activeEngineering) === "oil_spray"
+              ? lang === "en"
+                ? "Oil Spray"
+                : "喷油直冷"
+              : resolveCoolingArchitecture(activeEngineering) ===
+                  "hybrid_jacket_spray"
+                ? lang === "en"
+                  ? "Hybrid"
+                  : "油水复合"
+                : lang === "en"
+                  ? "Water Jacket"
+                  : "水套冷却"}
+          </span>
+        </div>
+      </section>
+
+      <section
+        className="industrial-preset-bar"
+        aria-label="工业原型机基准库"
+        data-testid="industrial-preset-bar"
+      >
+        <span className="industrial-preset-label">
+          {lang === "en" ? "Industrial Archetypes" : "工业机型库"}
+        </span>
+        <div className="industrial-preset-list">
+          {INDUSTRIAL_PRESET_ORDER.map((presetId) => {
+            const preset = INDUSTRIAL_PRESETS[presetId];
+            return (
+              <button
+                key={presetId}
+                type="button"
+                data-testid={`preset-${presetId}`}
+                className={`industrial-preset-chip ${activeIndustrialPreset === presetId ? "active" : ""}`}
+                onClick={() => applyIndustrialPreset(presetId)}
+              >
+                <span className="preset-badge">{preset.badge}</span>
+                <strong>
+                  {lang === "en" ? preset.labelEn : preset.labelZh}
+                </strong>
+                <small>
+                  {lang === "en" ? preset.summaryEn : preset.summaryZh}
+                </small>
+              </button>
+            );
+          })}
         </div>
       </section>
 
@@ -1461,6 +1628,7 @@ export default function App() {
             onRestore={restoreDefaults}
             resetToken={viewerResetToken}
             insulationLimitC={lockFClassLimit ? insulationLimitC : undefined}
+            lang={lang}
           />
         </div>
         <div className="mobile-panel viewer-panel-wrap">
@@ -1502,6 +1670,9 @@ export default function App() {
             viewRequest={viewerCommand}
             pathRevealToken={pathRevealToken}
             bottleneckHighlightToken={bottleneckHighlightToken}
+            rotorTopology={resolveRotorTopology(activeEngineering)}
+            coolingArchitecture={resolveCoolingArchitecture(activeEngineering)}
+            lang={lang}
             onSelectPart={setSelectedPart}
           />
           <MobileExperimentBar

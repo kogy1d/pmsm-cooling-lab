@@ -104,10 +104,14 @@ export function computeEdgeHeatFlowW(
   tempB: number | undefined,
   snapshot: ThermalSnapshot,
   conductances?: ThermalConductances,
-  effectiveUaWK?: number,
+  _effectiveUaWK?: number,
 ): number {
   if (id === "housing-ambient") return snapshot.airHeatW;
-  if (id === "jacketWall-water") return snapshot.waterHeatW;
+  if (id === "jacketWall-water") {
+    return "jacketHeatW" in snapshot && snapshot.jacketHeatW !== undefined
+      ? snapshot.jacketHeatW
+      : snapshot.waterHeatW;
+  }
   const conductance = conductances?.[id];
   if (!conductance || tempA === undefined || tempB === undefined) return 0;
   return conductance * (tempA - tempB);
@@ -138,6 +142,15 @@ export default function ThermalNetworkDiagram({
   onSelectPart,
 }: ThermalNetworkDiagramProps) {
   const totalStorageW = "storageW" in snapshot ? snapshot.storageW : 0;
+  const sprayHeatW =
+    "sprayHeatW" in snapshot && snapshot.sprayHeatW !== undefined
+      ? snapshot.sprayHeatW
+      : 0;
+  const sprayConductanceWK =
+    "sprayConductanceWK" in snapshot &&
+    snapshot.sprayConductanceWK !== undefined
+      ? snapshot.sprayConductanceWK
+      : 0;
   const nodeStorageW =
     "nodeStorageW" in snapshot ? snapshot.nodeStorageW : undefined;
   const edgeModels = EDGES.map((edge) => {
@@ -268,14 +281,26 @@ export default function ThermalNetworkDiagram({
     );
   };
 
+  const hasSprayBypass = Math.abs(sprayHeatW) > 0.5;
   return (
     <div className="thermal-network">
       <svg
-        viewBox="0 0 980 430"
+        viewBox={hasSprayBypass ? "0 -58 980 488" : "0 0 980 430"}
         role="img"
         aria-label="七节点 RC 热阻网络拓扑图，线宽表示实时热流功率"
       >
         <defs>
+          <marker
+            id="network-arrow-direct-spray"
+            viewBox="0 0 10 10"
+            refX="8"
+            refY="5"
+            markerWidth="5"
+            markerHeight="5"
+            orient="auto-start-reverse"
+          >
+            <path d="M0 0L10 5L0 10z" fill="#0d9488" />
+          </marker>
           {EDGES.map((edge) => (
             <marker
               key={edge.id}
@@ -296,12 +321,42 @@ export default function ThermalNetworkDiagram({
         </defs>
         <text
           x={490}
-          y={20}
+          y={hasSprayBypass ? -36 : 20}
           textAnchor="middle"
           className="network-conservation"
         >
           发热 + 流入 = 流出 + 固体储热 · Σ储热 {totalStorageW.toFixed(1)} W
         </text>
+        {hasSprayBypass && (
+          <g className="network-spray-bypass" data-testid="spray-bypass-arc">
+            <path
+              d="M 85 50 C 175 -20, 815 -20, 905 50"
+              fill="none"
+              stroke="#0d9488"
+              strokeWidth={thermalEdgeStrokeWidth(sprayHeatW)}
+              strokeDasharray="8 5"
+              markerEnd="url(#network-arrow-direct-spray)"
+            />
+            <rect
+              x={315}
+              y={-22}
+              width={360}
+              height={24}
+              rx="8"
+              fill="#ecfdf5"
+              stroke="rgba(13,148,136,0.55)"
+            />
+            <text
+              x={495}
+              y={-6}
+              textAnchor="middle"
+              className="network-edge-label"
+              fill="#0f766e"
+            >
+              {`⚡ 端部喷油直冷 ${Math.abs(sprayHeatW).toFixed(0)} W · R ${sprayConductanceWK > 0 ? (1 / sprayConductanceWK).toFixed(4) : "—"} K/W（绕过槽绝缘）`}
+            </text>
+          </g>
+        )}
         {edgeModels.map((edge) => {
           const isBottleneck = bottleneck?.id === edge.id;
           return (

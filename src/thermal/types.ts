@@ -176,6 +176,9 @@ export interface EngineeringFrame extends ThermalFrame {
   readonly endWindingHotspotC: number;
   readonly endWindingRiseK: number;
   readonly effectiveUaWK: number;
+  readonly jacketHeatW?: number;
+  readonly sprayHeatW?: number;
+  readonly sprayConductanceWK?: number;
   readonly modelLabel: "baseline" | "engineering";
 }
 
@@ -188,6 +191,9 @@ export interface EngineeringSteadyResult extends SteadyResult {
   readonly magnetHcjMarginRatio: number;
   readonly hydraulics: import("./hydraulics").HydraulicResult;
   readonly effectiveUaWK: number;
+  readonly jacketHeatW?: number;
+  readonly sprayHeatW?: number;
+  readonly sprayConductanceWK?: number;
   readonly modelLabel: "baseline" | "engineering";
 }
 
