@@ -40,7 +40,19 @@ import {
 } from "../thermal/hydraulics";
 import type { CoolantId } from "../thermal/coolantProps";
 import { solveThermalCalibration } from "../thermal/calibration";
-import { MISSION_PROFILES, type MissionProfileId } from "../thermal/mission";
+import {
+  FEM_LOSS_MAP_TEMPLATE_CSV,
+  parseFemLossMapCsv,
+  SAMPLE_MAXWELL_LOSS_MAP_CSV,
+  summarizeFemLossMap,
+} from "../thermal/femLossMap";
+import {
+  DUTY_CYCLE_TEMPLATE_CSV,
+  MISSION_PROFILES,
+  parseDutyCycleCsv,
+  SAMPLE_DUTY_CYCLE_CSV,
+  type MissionProfileId,
+} from "../thermal/mission";
 import PumpOperatingChart from "./PumpOperatingChart";
 import { calibrationDraftForReset } from "./calibrationState";
 import {
@@ -282,6 +294,10 @@ export default function ParameterPanel({
   const [measuredWinding, setMeasuredWinding] = useState("111.87");
   const [measuredYoke, setMeasuredYoke] = useState("55.62");
   const [calibrationMessage, setCalibrationMessage] = useState<string>();
+  const [femUploadMessage, setFemUploadMessage] = useState<string>();
+  const [dutyUploadMessage, setDutyUploadMessage] = useState<string>();
+  const femFileInputRef = useRef<HTMLInputElement>(null);
+  const dutyFileInputRef = useRef<HTMLInputElement>(null);
   const previousResetTokenRef = useRef(resetToken);
 
   useEffect(() => {
@@ -354,6 +370,69 @@ export default function ParameterPanel({
     engineering.rotorTopology ?? "spm";
   const activeCoolingArchitecture: CoolingArchitecture =
     engineering.coolingArchitecture ?? "water_jacket";
+  const activeShaftCooling = Boolean(engineering.rotorShaftOilCooling);
+
+  const femSummary = (() => {
+    if (!engineering.femLossMap || engineering.femLossMap.length < 4) {
+      return undefined;
+    }
+    try {
+      return summarizeFemLossMap(engineering.femLossMap);
+    } catch {
+      return undefined;
+    }
+  })();
+
+  const activeDutyPoints = engineering.customDutyCycle;
+  const downloadTextCsv = (filename: string, content: string) => {
+    const blob = new Blob(["\uFEFF" + content], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleFemCsvText = (text: string, sourceLabel: string) => {
+    try {
+      const points = parseFemLossMapCsv(text);
+      const summary = summarizeFemLossMap(points);
+      onEngineeringChange({
+        lossMode: "fem_map",
+        femLossMap: points,
+      });
+      setFemUploadMessage(
+        `已载入 ${sourceLabel}：${summary.pointCount} 点${summary.isRegularGrid ? "结构网格" : "散点"}（${summary.minSpeedRpm}–${summary.maxSpeedRpm} rpm，${summary.minTorqueNm}–${summary.maxTorqueNm} N·m）`,
+      );
+    } catch (error) {
+      setFemUploadMessage(
+        error instanceof Error ? error.message : "电磁损耗表解析失败。",
+      );
+    }
+  };
+
+  const handleDutyCsvText = (text: string, sourceLabel: string) => {
+    try {
+      const points = parseDutyCycleCsv(text);
+      const peakRpm = Math.max(...points.map((p) => p.speedRpm));
+      const peakNm = Math.max(...points.map((p) => p.torqueNm));
+      onEngineeringChange({
+        missionProfileId: "custom_csv",
+        customDutyCycle: points,
+      });
+      onResultModeChange("transient");
+      setDutyUploadMessage(
+        `已载入 ${sourceLabel}：${points.length} 个时刻点（峰值 ${peakRpm.toFixed(0)} rpm / ${peakNm.toFixed(1)} N·m）`,
+      );
+    } catch (error) {
+      setDutyUploadMessage(
+        error instanceof Error ? error.message : "动态路谱 CSV 解析失败。",
+      );
+    }
+  };
 
   return (
     <aside className="parameters-panel panel">
@@ -456,6 +535,252 @@ export default function ParameterPanel({
             </button>
           ))}
         </div>
+        <label
+          className="switch-row shaft-oil-switch"
+          data-testid="shaft-oil-cooling-toggle"
+        >
+          <span>
+            <strong>
+              {lang === "en"
+                ? "Hollow-Shaft Rotor Oil Cooling"
+                : "空心转轴内冷通道"}
+            </strong>
+            <small>
+              {lang === "en"
+                ? "Direct rotor/PM heat extraction for high-RPM"
+                : "直抽转子铁芯与磁钢热量 · 专治高速退磁"}
+            </small>
+          </span>
+          <input
+            type="checkbox"
+            checked={activeShaftCooling}
+            onChange={(event) =>
+              onEngineeringChange({
+                rotorShaftOilCooling: event.target.checked,
+              })
+            }
+          />
+        </label>
+      </section>
+
+      <section
+        className="cae-productivity-card"
+        data-testid="cae-productivity-card"
+      >
+        <div className="section-title-row">
+          <div>
+            <span className="section-index">CAE</span>
+            <h3>
+              {lang === "en"
+                ? "Duty-Cycle & FEM Loss Map"
+                : "动态路谱 & Maxwell 电磁损耗表"}
+            </h3>
+          </div>
+          <span className="subtle-tag">
+            {engineering.lossMode === "fem_map" ? "FEM Map" : "S2 / WLTC"}
+          </span>
+        </div>
+
+        <div
+          className="duty-quick-pills"
+          role="group"
+          aria-label="动态路谱与峰值过载切换"
+        >
+          {(
+            [
+              [
+                "standard_step",
+                lang === "en" ? "Step" : "标准阶跃",
+                lang === "en" ? "Base" : "教学基准",
+              ],
+              [
+                "s2_peak_overload",
+                lang === "en" ? "S2 60s Peak" : "60s 陡坡峰值",
+                lang === "en" ? "2.35× Torque" : "2.35× 过载冲刺",
+              ],
+              [
+                "wltc_drive_cycle",
+                lang === "en" ? "WLTC Cycle" : "WLTC 综合路谱",
+                lang === "en" ? "1800s Drive" : "城市—高速循环",
+              ],
+              [
+                "custom_csv",
+                lang === "en" ? "CSV Cycle" : "导入 CSV 路谱",
+                lang === "en" ? "Time-RPM-Nm" : "实车采集序列",
+              ],
+            ] as const
+          ).map(([profileId, title, sub]) => (
+            <button
+              key={profileId}
+              type="button"
+              data-testid={`mission-${profileId}`}
+              className={
+                engineering.missionProfileId === profileId ? "active" : ""
+              }
+              onClick={() => {
+                if (
+                  profileId === "custom_csv" &&
+                  (!activeDutyPoints || activeDutyPoints.length < 2)
+                ) {
+                  handleDutyCsvText(SAMPLE_DUTY_CYCLE_CSV, "内置实测爬坡路谱");
+                  return;
+                }
+                onEngineeringChange({ missionProfileId: profileId });
+                if (profileId !== "standard_step") {
+                  onResultModeChange("transient");
+                }
+              }}
+            >
+              <strong>{title}</strong>
+              <small>{sub}</small>
+            </button>
+          ))}
+        </div>
+
+        {engineering.missionProfileId === "custom_csv" && (
+          <div className="csv-import-box" data-testid="duty-csv-box">
+            <input
+              ref={dutyFileInputRef}
+              type="file"
+              accept=".csv,.txt,.tsv"
+              style={{ display: "none" }}
+              data-testid="duty-csv-input"
+              onChange={async (event) => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                const text = await file.text();
+                handleDutyCsvText(text, file.name);
+                event.target.value = "";
+              }}
+            />
+            <div className="csv-import-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => dutyFileInputRef.current?.click()}
+              >
+                📂 {lang === "en" ? "Upload Duty CSV" : "上传路谱 CSV"}
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() =>
+                  handleDutyCsvText(SAMPLE_DUTY_CYCLE_CSV, "内置实测爬坡路谱")
+                }
+              >
+                ⚡ {lang === "en" ? "Sample Cycle" : "实测爬坡样本"}
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() =>
+                  downloadTextCsv(
+                    "pmsm-duty-cycle-template.csv",
+                    DUTY_CYCLE_TEMPLATE_CSV,
+                  )
+                }
+              >
+                ⬇ {lang === "en" ? "Template" : "模板"}
+              </button>
+            </div>
+            <p className="csv-import-status">
+              {dutyUploadMessage ??
+                (activeDutyPoints
+                  ? `当前路谱：${activeDutyPoints.length} 个采样点（0–1800 s 线性插值）`
+                  : "列格式：time_s, speed_rpm, torque_nm")}
+            </p>
+          </div>
+        )}
+
+        <div
+          className="fem-mode-bar"
+          role="group"
+          aria-label="电磁损耗数据源切换"
+        >
+          <button
+            type="button"
+            data-testid="loss-mode-inferred"
+            className={engineering.lossMode === "inferred" ? "active" : ""}
+            onClick={() => onEngineeringChange({ lossMode: "inferred" })}
+          >
+            {lang === "en" ? "Analytical" : "解析公式推算"}
+          </button>
+          <button
+            type="button"
+            data-testid="loss-mode-fem"
+            className={engineering.lossMode === "fem_map" ? "active" : ""}
+            onClick={() => {
+              if (!engineering.femLossMap || engineering.femLossMap.length < 4) {
+                handleFemCsvText(
+                  SAMPLE_MAXWELL_LOSS_MAP_CSV,
+                  "Maxwell 800V 25点样本",
+                );
+              } else {
+                onEngineeringChange({ lossMode: "fem_map" });
+              }
+            }}
+          >
+            {lang === "en" ? "Maxwell FEM CSV" : "导入 Maxwell 损耗表"}
+          </button>
+        </div>
+
+        {engineering.lossMode === "fem_map" && (
+          <div className="csv-import-box" data-testid="fem-csv-box">
+            <input
+              ref={femFileInputRef}
+              type="file"
+              accept=".csv,.txt,.tsv"
+              style={{ display: "none" }}
+              data-testid="fem-csv-input"
+              onChange={async (event) => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                const text = await file.text();
+                handleFemCsvText(text, file.name);
+                event.target.value = "";
+              }}
+            />
+            <div className="csv-import-actions">
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() => femFileInputRef.current?.click()}
+              >
+                📂 {lang === "en" ? "Upload FEM CSV" : "上传 Maxwell CSV"}
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() =>
+                  handleFemCsvText(
+                    SAMPLE_MAXWELL_LOSS_MAP_CSV,
+                    "Maxwell 800V 25点样本",
+                  )
+                }
+              >
+                ⚡ {lang === "en" ? "800V Sample" : "800V 25点样本"}
+              </button>
+              <button
+                type="button"
+                className="secondary-button"
+                onClick={() =>
+                  downloadTextCsv(
+                    "maxwell-loss-map-template.csv",
+                    FEM_LOSS_MAP_TEMPLATE_CSV,
+                  )
+                }
+              >
+                ⬇ {lang === "en" ? "Template" : "模板"}
+              </button>
+            </div>
+            <p className="csv-import-status">
+              {femUploadMessage ??
+                (femSummary
+                  ? `已启用 ${femSummary.pointCount} 点${femSummary.isRegularGrid ? "双线性网格" : "散点"}（${femSummary.minSpeedRpm}–${femSummary.maxSpeedRpm} rpm，${femSummary.minTorqueNm}–${femSummary.maxTorqueNm} N·m）`
+                  : "支持 4–7 列转速×转矩电磁损耗 CSV")}
+            </p>
+          </div>
+        )}
       </section>
 
       <SchemeOptimizer
@@ -1224,18 +1549,26 @@ export default function ParameterPanel({
       <AccordionSection
         resetToken={resetToken}
         title="损耗与正反馈耦合"
-        summary={`${engineering.lossMode === "inferred" ? "电气推算" : "手动损耗"} · ${MISSION_PROFILES[engineering.missionProfileId].label}`}
+        summary={`${engineering.lossMode === "inferred" ? "电气推算" : engineering.lossMode === "fem_map" ? "Maxwell 损耗表" : "手动损耗"} · ${MISSION_PROFILES[engineering.missionProfileId].label}`}
         testId="loss-accordion"
       >
         <div className="engineering-section">
           <SelectField
             label="1800 s 任务剖面"
             value={engineering.missionProfileId}
-            onChange={(value) =>
+            onChange={(value) => {
+              const nextProfile = value as MissionProfileId;
+              if (
+                nextProfile === "custom_csv" &&
+                (!activeDutyPoints || activeDutyPoints.length < 2)
+              ) {
+                handleDutyCsvText(SAMPLE_DUTY_CYCLE_CSV, "内置实测爬坡路谱");
+                return;
+              }
               onEngineeringChange({
-                missionProfileId: value as MissionProfileId,
-              })
-            }
+                missionProfileId: nextProfile,
+              });
+            }}
             options={Object.entries(MISSION_PROFILES).map(([id, profile]) => ({
               value: id,
               label: profile.label,
@@ -1253,6 +1586,21 @@ export default function ParameterPanel({
               onClick={() => onEngineeringChange({ lossMode: "manual" })}
             >
               手填 5 节点损耗
+            </button>
+            <button
+              className={engineering.lossMode === "fem_map" ? "active" : ""}
+              onClick={() => {
+                if (!engineering.femLossMap || engineering.femLossMap.length < 4) {
+                  handleFemCsvText(
+                    SAMPLE_MAXWELL_LOSS_MAP_CSV,
+                    "Maxwell 800V 25点样本",
+                  );
+                } else {
+                  onEngineeringChange({ lossMode: "fem_map" });
+                }
+              }}
+            >
+              Maxwell 损耗表
             </button>
           </div>
           {engineering.lossMode === "manual" && (

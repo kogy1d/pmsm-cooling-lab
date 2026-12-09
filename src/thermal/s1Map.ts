@@ -96,6 +96,8 @@ export function computeS1Map(input: S1MapInput): S1MapResult {
         inletC: input.inletC,
         ambientC: input.ambientC,
         flowLMin: input.flowLMin,
+        operatingSpeedRpm: speedRpm,
+        operatingTorqueNm: baseTorqueNm * (currentA / Math.max(1e-6, baseCurrentA)),
       });
     } catch (error) {
       // An overloaded candidate can cross the solver's runaway guard. Other

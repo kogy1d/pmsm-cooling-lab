@@ -723,6 +723,19 @@ export default function TimelinePanel({
   const warningVisible = warningValue >= yMinimum && warningValue <= yMaximum;
   const energy = activeTransient?.energy;
   const aging = activeTransient?.insulationAging;
+  const peakSummary = activeTransient?.peakSummary;
+  const peakPassWithActiveLimit = peakSummary
+    ? peakSummary.peakHotspotC <= insulationLimitC &&
+      peakSummary.peakMagnetC <= magnetLimitC
+    : true;
+  const peakHotspotChartValue =
+    peakSummary && activeTransient
+      ? temperatureMode === "rise"
+        ? peakSummary.peakHotspotC -
+          activeTransient.frames[0].endWindingHotspotC
+        : peakSummary.peakHotspotC
+      : undefined;
+  const missionSegments = MISSION_PROFILES[missionProfileId]?.segments ?? [];
   const partLabel = PART_LABELS[selectedPart];
   const unit = temperatureMode === "rise" ? "K" : "℃";
 
@@ -857,6 +870,59 @@ export default function TimelinePanel({
         />
       ) : (
         <>
+          {peakSummary && resultMode === "transient" && (
+            <div
+              className={`transient-peak-banner ${peakPassWithActiveLimit ? "pass" : "warn"}`}
+              data-testid="transient-peak-banner"
+            >
+              <span className="peak-verdict-pill">
+                {peakPassWithActiveLimit
+                  ? "✅ S2 / 路谱峰值通过"
+                  : "⚠️ 路谱瞬态峰值超红线"}
+              </span>
+              <span>
+                全程最高热点{" "}
+                <b>
+                  {peakSummary.peakHotspotC.toFixed(1)} ℃ @{" "}
+                  {peakSummary.peakHotspotTimeS.toFixed(1)} s
+                </b>{" "}
+                <small>
+                  (余量{" "}
+                  {(insulationLimitC - peakSummary.peakHotspotC >= 0
+                    ? "+"
+                    : "") +
+                    (insulationLimitC - peakSummary.peakHotspotC).toFixed(1)}{" "}
+                  K)
+                </small>
+              </span>
+              <span>
+                最高磁钢 <b>{peakSummary.peakMagnetC.toFixed(1)} ℃</b>
+              </span>
+              <span>
+                峰值总热源{" "}
+                <b>{(peakSummary.peakTotalLossW / 1000).toFixed(2)} kW</b>
+              </span>
+              <button
+                type="button"
+                className="jump-peak-btn"
+                data-testid="jump-to-peak-btn"
+                onClick={() => {
+                  onPlayingChange(false);
+                  onFrameChange(
+                    Math.max(
+                      0,
+                      Math.min(
+                        3600,
+                        Math.round(peakSummary.peakHotspotTimeS / 0.5),
+                      ),
+                    ),
+                  );
+                }}
+              >
+                🎯 跳至尖峰时刻 ({peakSummary.peakHotspotTimeS.toFixed(0)} s)
+              </button>
+            </div>
+          )}
           <div className="curve-legend">
             {compare ? (
               <>
@@ -992,20 +1058,47 @@ export default function TimelinePanel({
                   </text>
                 </g>
               ))}
-              <line
-                x1={xForTime(600)}
-                x2={xForTime(600)}
-                y1={MARGIN.top}
-                y2={HEIGHT - MARGIN.bottom}
-                className="step-line"
-              />
-              <text
-                x={xForTime(600) + 7}
-                y={MARGIN.top + 12}
-                className="step-label"
-              >
-                600 s 标准阶跃标记
-              </text>
+              {missionProfileId === "standard_step" ? (
+                <>
+                  <line
+                    x1={xForTime(600)}
+                    x2={xForTime(600)}
+                    y1={MARGIN.top}
+                    y2={HEIGHT - MARGIN.bottom}
+                    className="step-line"
+                  />
+                  <text
+                    x={xForTime(600) + 7}
+                    y={MARGIN.top + 12}
+                    className="step-label"
+                  >
+                    600 s 标准阶跃标记
+                  </text>
+                </>
+              ) : (
+                missionSegments
+                  .filter((segment) => segment.startS > 0)
+                  .map((segment) => (
+                    <g key={`${segment.startS}-${segment.label}`}>
+                      <line
+                        x1={xForTime(segment.startS)}
+                        x2={xForTime(segment.startS)}
+                        y1={MARGIN.top}
+                        y2={HEIGHT - MARGIN.bottom}
+                        className="step-line"
+                      />
+                      {segment.currentMultiplier >= 1.4 && (
+                        <text
+                          x={xForTime(segment.startS) + 5}
+                          y={MARGIN.top + 12}
+                          className="step-label"
+                        >
+                          {segment.label}
+                        </text>
+                      )}
+                    </g>
+                  ))
+              )}
               {warningVisible && (
                 <>
                   <line
@@ -1076,6 +1169,20 @@ export default function TimelinePanel({
                   className="hotspot-curve"
                 />
               )}
+              {selectedPart === "winding" &&
+                peakSummary &&
+                peakHotspotChartValue !== undefined && (
+                  <g className="peak-hotspot-pin">
+                    <circle
+                      cx={xForTime(peakSummary.peakHotspotTimeS)}
+                      cy={yForValue(peakHotspotChartValue)}
+                      r="5.5"
+                      fill="#d95338"
+                      stroke="#ffffff"
+                      strokeWidth="1.8"
+                    />
+                  </g>
+                )}
               {activeTransient && frame && (
                 <g className="chart-cursor">
                   <line
@@ -1086,16 +1193,34 @@ export default function TimelinePanel({
                   />
                   <circle cx={cursorX} cy={yForValue(cursorValue)} r="5" />
                   <g
-                    transform={`translate(${Math.min(WIDTH - 170, Math.max(MARGIN.left, cursorX + 10))}, ${MARGIN.top + 30})`}
+                    transform={`translate(${Math.min(WIDTH - 184, Math.max(MARGIN.left, cursorX + 10))}, ${MARGIN.top + 26})`}
                   >
-                    <rect width="152" height="42" rx="6" />
-                    <text x="9" y="17">
+                    <rect
+                      width="174"
+                      height={
+                        missionProfileId !== "standard_step" &&
+                        frame.instantSpeedRpm !== undefined &&
+                        frame.instantTorqueNm !== undefined
+                          ? "56"
+                          : "42"
+                      }
+                      rx="6"
+                    />
+                    <text x="9" y="16">
                       {formatSimulationTime(frameIndex)} · {activeCaseLabel}{" "}
                       {activeFlow.toFixed(1)} L/min
                     </text>
-                    <text x="9" y="33">
+                    <text x="9" y="32">
                       {partLabel} {cursorValue.toFixed(1)} {unit}
                     </text>
+                    {missionProfileId !== "standard_step" &&
+                      frame.instantSpeedRpm !== undefined &&
+                      frame.instantTorqueNm !== undefined && (
+                        <text x="9" y="47" fill="#c7e8e4">
+                          {frame.instantSpeedRpm.toFixed(0)} rpm ·{" "}
+                          {frame.instantTorqueNm.toFixed(1)} N·m
+                        </text>
+                      )}
                   </g>
                 </g>
               )}

@@ -5,11 +5,11 @@
 
 [![Live Demo](https://img.shields.io/badge/Live_Demo-GitHub_Pages-0b8c87?style=for-the-badge)](https://kogy1d.github.io/pmsm-cooling-lab/)
 [![CI & Pages](https://img.shields.io/github/actions/workflow/status/kogy1d/pmsm-cooling-lab/deploy.yml?branch=main&style=for-the-badge&label=CI_%26_Deploy)](https://github.com/kogy1d/pmsm-cooling-lab/actions)
-[![Unit Tests](https://img.shields.io/badge/Tests-299_Passing-176855?style=for-the-badge)](./tests)
+[![Unit Tests](https://img.shields.io/badge/Tests-304_Passing-176855?style=for-the-badge)](./tests)
 [![Benchmarks](https://img.shields.io/badge/Analytical_Benchmarks-5%2F5_Verified-d97757?style=for-the-badge)](./src/thermal)
 [![License](https://img.shields.io/badge/License-Apache_2.0-1e1b18?style=for-the-badge)](./LICENSE)
 
-**Zero-install, browser-native 3D e-drive thermal pre-screening workbench (`v2.0`)** combining a strictly energy-conserving **7-node Lumped Parameter Thermal Network (LPTN)**, **SPM & buried V-shape IPM rotor topologies**, **indirect water-jacket vs. direct ATF end-winding oil-spray & hybrid cooling**, **4 industrial motor archetypes (`15 kW` / `150 kW 800V EV` / `45 kW FSAE` / `95 kW eVTOL`)**, **pump $P\text{–}Q$ coupling**, **CSV datasheet export**, and **bilingual (`中文 / EN`) UI**.
+**Zero-install, browser-native 3D e-drive CAE thermal pre-screening & productivity workbench (`v3.0`)** combining a strictly energy-conserving **7-node Lumped Parameter Thermal Network (LPTN)**, **dynamic WLTC & S2 60s peak-overload driving cycles (with custom `time-rpm-torque` CSV import)**, **Ansys Maxwell / Motor-CAD FEM loss-map CSV bilinear interpolation**, **SPM & buried V-shape IPM rotor topologies**, **direct ATF end-winding oil-spray + hollow-shaft rotor cooling**, **DE vs. NDE axial temperature skew & bearing friction analysis**, and **bilingual (`中文 / EN`) UI**.
 
 [**🚀 Launch Interactive Lab**](https://kogy1d.github.io/pmsm-cooling-lab/) · [**简体中文说明**](#-中文介绍与工程说明) · [**Physics & Verification**](#-mathematical-formulation--analytical-verification)
 
@@ -56,7 +56,7 @@ Commercial conjugate-heat-transfer CFD / FEA suites require tens of gigabytes an
 2. **Differential Log-Mean Coolant Admittance**: Eliminates second-law violations at low flow rates via exact streamwise exponential integration:
    $$K_{\text{coolant}} = -G \cdot \operatorname{expm1}\!\left(-\frac{UA}{G}\right), \quad G = \dot{m} c_p$$
 3. **Multi-Physics Fixed-Point Coupling**: Iteratively couples copper resistivity drift $\alpha_{\text{Cu}}(T)$, Hairpin high-frequency AC eddy-current scaling, constant-torque permanent-magnet demagnetization current compensation $1/B_r(T)$, temperature-dependent water / 50% ethylene-glycol properties, Gnielinski turbulent Nusselt correlations, Darcy–Weisbach + bend loss hydraulics, and `40 / 80 / 150 W` pump $P\text{–}Q$ curve bisection.
-4. **294 Automated Unit & Geometry Tests**: `32` Vitest suites verify energy balance, transient storage closure, NTU exactness, 3D U-bend non-intersection bounds, Hairpin coaxial slot-fill alignment, and `?cfg=` state serialization.
+4. **304 Automated Unit & Geometry Tests**: `34` Vitest suites verify energy balance, dynamic WLTC/S2 duty-cycle closure, FEM loss-map bilinear interpolation, hollow-shaft rotor cooling, DE/NDE axial skew, NTU exactness, 3D U-bend non-intersection bounds, Hairpin coaxial slot-fill alignment, and `?cfg=` state serialization.
 
 ---
 
@@ -64,7 +64,10 @@ Commercial conjugate-heat-transfer CFD / FEA suites require tens of gigabytes an
 
 **PMSM 水套冷却交互实验室** 是一款纯前端、零后端、免登录的永磁同步电机（PMSM）水冷热管理三维数字孪生与一阶工程初筛工作台。打开浏览器即可在 1 秒内剖开三维电机，亲手验证「外部水冷对流」与「内部 `0.3 mm` 槽绝缘导热」谁才是真正的散热咽喉。
 
-### 核心能力一览（v2.0 工业应用预览版）
+### 核心能力一览（v3.0 工业 CAE 生产力版）
+- **动态路谱循环与 S2 短时峰值过载校核（`< 20 ms` 秒算 1800 s 变工况）**：内置 `WLTC 城市—高速综合路谱`、`S2 60s 陡坡峰值冲刺（2.35× 过载）`，并支持一键上传实车采集的 `time_s, speed_rpm, torque_nm` CSV 动态路谱；实时定位全程最高温尖峰时刻、最小绝缘/退磁余量与一键跳帧回放。
+- **打通 Ansys Maxwell / Motor-CAD 电磁损耗表导入**：支持直接上传 4–7 列 `转速 × 转矩 → 分项电磁损耗` CSV 数据表（自动识别结构化双线性插值网格或散点云），将网页升级为专业电磁有限元软件的免安装三维热分析后处理器。
+- **前后端轴向偏温（DE vs. NDE）、轴承摩擦生热与空心转轴内冷**：量化进出液沿程温升、高速轴承摩擦损耗与扁线焊接端不对称导致的驱动端（DE）/非驱动端（NDE）局部偏温（三维绕组两端同步呈现非对称热色标），并支持开启空心转轴油冷直抽高速转子与磁钢热量。
 - **SPM 表贴式 vs. 车规 IPM 内置 V 型永磁双转子磁路**：三维横剖/半剖与转子独显实时呈现 8 极 16 块斜置 V 型磁钢、隔磁空气槽与极靴磁桥几何，物理内核同步耦合极靴谐波屏蔽对永磁体涡流损耗（`-62%`）、磁桥附加铁耗与埋入式双面导热热阻的真实影响。
 - **跨代冷却架构（机壳水套 / 端部喷油直冷 / 油水复合直冷）+ 车规 ATF 导热油物性库**：内置 `DEXRON-VI` 电驱导热润滑油 `5–95 ℃` 变物性表，三维场景同步渲染双端 CNC 喷油环路与油雾射流，7 节点热流网动态绘制「绕过 `0.3 mm` 槽绝缘直通冷却液」的旁路热流分支。
 - **四大工业原型机基准库 & CSV 节点热平衡数据单导出**：一键切换 `15 kW 基准样机`、`150 kW 乘用车 800V 扁线主驱`、`45 kW FSAE 方程式高转电机`、`95 kW eVTOL 航空推进电机`，支持一键导出带 UTF-8 BOM 的 CSV 热平衡与流阻数据表（直通 Excel / MATLAB），并支持顶栏 `中文 / EN` 双语界面切换。
@@ -90,7 +93,7 @@ npm ci
 # Start local dev server
 npm run dev
 
-# Run all 32 test suites (294 unit & physics conservation tests)
+# Run all 34 test suites (304 unit & physics conservation tests)
 npm test
 
 # Typecheck, baseline physics audit & production build

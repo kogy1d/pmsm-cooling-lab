@@ -1305,12 +1305,22 @@ export default function MotorViewer({
       const hotspotTemperature =
         (result as { endWindingHotspotC?: number } | undefined)
           ?.endWindingHotspotC ?? coreTemperature + 17.7;
+      const axialProfile = (
+        result as {
+          axialProfile?: {
+            driveEndHotspotC: number;
+            nonDriveEndHotspotC: number;
+          };
+        } | undefined
+      )?.axialProfile;
       const endWindings = buildEndWindings({
         geometry,
         wireType: materials.wireType,
         slotFillFactor: materials.slotFillFactor,
         coreTemperatureC: coreTemperature,
         hotspotTemperatureC: hotspotTemperature,
+        driveEndHotspotC: axialProfile?.driveEndHotspotC,
+        nonDriveEndHotspotC: axialProfile?.nonDriveEndHotspotC,
         colorMaxC,
         thermalAvailable,
       });

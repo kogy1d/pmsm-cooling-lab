@@ -171,6 +171,25 @@ export interface TransientResult {
 export type ThermalSnapshot =
   SteadyResult | ThermalFrame | EngineeringSteadyResult | EngineeringFrame;
 
+export interface AxialThermalProfile {
+  readonly driveEndHotspotC: number;
+  readonly nonDriveEndHotspotC: number;
+  readonly axialSkewK: number;
+  readonly bearingFrictionW: number;
+  readonly hottestEnd: "DE" | "NDE";
+}
+
+export interface TransientPeakSummary {
+  readonly peakHotspotC: number;
+  readonly peakHotspotTimeS: number;
+  readonly peakMagnetC: number;
+  readonly peakMagnetTimeS: number;
+  readonly peakTotalLossW: number;
+  readonly minInsulationMarginC: number;
+  readonly minMagnetMarginC: number;
+  readonly s2Pass: boolean;
+}
+
 export interface EngineeringFrame extends ThermalFrame {
   readonly windingLossW: number;
   readonly endWindingHotspotC: number;
@@ -178,7 +197,13 @@ export interface EngineeringFrame extends ThermalFrame {
   readonly effectiveUaWK: number;
   readonly jacketHeatW?: number;
   readonly sprayHeatW?: number;
+  readonly shaftHeatW?: number;
   readonly sprayConductanceWK?: number;
+  readonly shaftConductanceWK?: number;
+  readonly instantSpeedRpm?: number;
+  readonly instantTorqueNm?: number;
+  readonly loadMultiplier?: number;
+  readonly axialProfile?: AxialThermalProfile;
   readonly modelLabel: "baseline" | "engineering";
 }
 
@@ -193,7 +218,10 @@ export interface EngineeringSteadyResult extends SteadyResult {
   readonly effectiveUaWK: number;
   readonly jacketHeatW?: number;
   readonly sprayHeatW?: number;
+  readonly shaftHeatW?: number;
   readonly sprayConductanceWK?: number;
+  readonly shaftConductanceWK?: number;
+  readonly axialProfile?: AxialThermalProfile;
   readonly modelLabel: "baseline" | "engineering";
 }
 
@@ -207,6 +235,7 @@ export interface EngineeringTransientResult {
   readonly effectiveUaWK: number;
   readonly missionProfileId: import("./mission").MissionProfileId;
   readonly insulationAging: import("./mission").InsulationAgingResult;
+  readonly peakSummary?: TransientPeakSummary;
   readonly modelLabel: "baseline" | "engineering";
 }
 

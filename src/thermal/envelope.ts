@@ -183,6 +183,14 @@ function solveAt(
           },
         }
       : flowConfig;
+  const baseTorqueNm =
+    (9549.2966 * context.electrical.ratedPowerKw) /
+    Math.max(1, context.electrical.speedRpm);
+  const operatingSpeedRpm =
+    patch.electrical?.speedRpm ?? context.electrical.speedRpm;
+  const operatingTorqueNm =
+    baseTorqueNm *
+    (currentA / Math.max(1e-6, context.electrical.phaseCurrentA));
   return solveEngineeringSteady({
     geometry: patch.geometry ?? context.geometry,
     electrical: { ...electrical, ...patch.electrical },
@@ -190,6 +198,8 @@ function solveAt(
     inletC: patch.inletC ?? context.inletC,
     ambientC: context.ambientC,
     flowLMin: patch.flowLMin ?? context.flowLMin,
+    operatingSpeedRpm,
+    operatingTorqueNm,
   });
 }
 
@@ -399,9 +409,11 @@ export function computeTemperatureAdjustedWindingLoss(
     1 + alpha * (reference.nodeTemperatures.winding - 20),
   );
   const temperatureFactor = Math.max(0.05, 1 + alpha * (windingC - 20));
-  const acRatioAt20C = WIRE_DEFINITIONS[config.materials.wireType].hairpin
-    ? hairpinAcLossRatioAt20C(geometry.poles, electrical.speedRpm)
-    : 0;
+  const acRatioAt20C =
+    config.lossMode !== "fem_map" &&
+    WIRE_DEFINITIONS[config.materials.wireType].hairpin
+      ? hairpinAcLossRatioAt20C(geometry.poles, electrical.speedRpm)
+      : 0;
   const referenceTotalFactor =
     referenceTemperatureFactor + acRatioAt20C / referenceTemperatureFactor;
   const dc20W =

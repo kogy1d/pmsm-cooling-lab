@@ -38,8 +38,18 @@ import {
   type GeometryScaleResult,
 } from "./scaling";
 import {
+  interpolateFemLossMap,
+  validateFemLossMap,
+  type FemLossPoint,
+} from "./femLossMap";
+import {
+  evaluateMissionInstant,
   integrateInsulationAging,
-  missionLossScaleAt,
+  MISSION_PROFILES,
+  parseDutyCycleCsv,
+  SAMPLE_DUTY_CYCLE_CSV,
+  validateDutyCycle,
+  type DutyCyclePoint,
   type MissionProfileId,
 } from "./mission";
 import {
@@ -48,6 +58,7 @@ import {
   solveTransientDirect,
 } from "./solver";
 import type {
+  AxialThermalProfile,
   EngineeringExperimentResult,
   EngineeringFrame,
   EngineeringSteadyResult,
@@ -58,6 +69,7 @@ import type {
   SolveTransientDirectOptions,
   ThermalFrame,
   TransientEnergy,
+  TransientPeakSummary,
   WaterSegment,
 } from "./types";
 import {
@@ -84,14 +96,15 @@ export type {
 
 export type ManualLossNodeId =
   "winding" | "statorTeeth" | "statorYoke" | "rotorIron" | "magnet";
-export type LossMode = "inferred" | "manual";
+export type LossMode = "inferred" | "manual" | "fem_map";
 export type LossModel = "standard" | "s1_map";
 export type RotorTopology = "spm" | "ipm_v";
 export type CoolingArchitecture =
   | "water_jacket"
   | "oil_spray"
   | "hybrid_jacket_spray";
-export type { MissionProfileId } from "./mission";
+export type { DutyCyclePoint, MissionProfileId } from "./mission";
+export type { FemLossPoint } from "./femLossMap";
 
 export const ROTOR_TOPOLOGY_LABELS: Readonly<Record<RotorTopology, string>> =
   Object.freeze({
@@ -123,6 +136,9 @@ export interface EngineeringConfig {
   readonly lossModel: LossModel;
   readonly rotorTopology?: RotorTopology;
   readonly coolingArchitecture?: CoolingArchitecture;
+  readonly rotorShaftOilCooling?: boolean;
+  readonly femLossMap?: readonly FemLossPoint[];
+  readonly customDutyCycle?: readonly DutyCyclePoint[];
 }
 
 export const DEFAULT_MANUAL_LOSSES: Readonly<Record<ManualLossNodeId, number>> =
@@ -159,6 +175,8 @@ export interface EngineeringSolveOptions {
   readonly geometry?: MotorGeometry;
   readonly electrical?: ElectricalConfig;
   readonly config?: EngineeringConfig;
+  readonly operatingSpeedRpm?: number;
+  readonly operatingTorqueNm?: number;
 }
 
 export function resolveRotorTopology(
@@ -183,10 +201,13 @@ interface PreparedModel {
   inletC: number;
   ambientC: number;
   flowLMin: number;
+  operatingSpeedRpm: number;
+  operatingTorqueNm: number;
   hydraulics: HydraulicResult;
   uaEffective: number;
   waterConductance: number;
   sprayConductance: number;
+  shaftConductance: number;
   scaling: GeometryScaleResult;
   capacities: Readonly<Record<NodeId, number>>;
   links: Readonly<
@@ -252,7 +273,10 @@ export function isDefaultEngineeringConfig(config: EngineeringConfig): boolean {
     config.missionProfileId === "standard_step" &&
     config.lossModel === "standard" &&
     resolveRotorTopology(config) === "spm" &&
-    resolveCoolingArchitecture(config) === "water_jacket"
+    resolveCoolingArchitecture(config) === "water_jacket" &&
+    !config.rotorShaftOilCooling &&
+    !config.femLossMap &&
+    !config.customDutyCycle
   );
 }
 
@@ -307,8 +331,15 @@ function validateOptions(options: EngineeringSolveOptions): void {
     ...Object.values(manualErrors),
   ].find(Boolean);
   if (firstError) throw new ThermalInputError(String(firstError));
-  if (config.lossMode !== "inferred" && config.lossMode !== "manual") {
+  if (
+    config.lossMode !== "inferred" &&
+    config.lossMode !== "manual" &&
+    config.lossMode !== "fem_map"
+  ) {
     throw new ThermalInputError("不支持的损耗模式。");
+  }
+  if (config.lossMode === "fem_map") {
+    validateFemLossMap(config.femLossMap ?? []);
   }
   if (![1, 1.5, 2.2].includes(config.absolutePressureBar))
     throw new ThermalInputError("绝对压力必须为 1.0 / 1.5 / 2.2 bar。");
@@ -322,12 +353,11 @@ function validateOptions(options: EngineeringSolveOptions): void {
     config.contactResistanceScale <= 0
   )
     throw new ThermalInputError("接触热阻倍率必须为正数。");
-  if (
-    !["standard_step", "evtol_mission", "ev_climb"].includes(
-      config.missionProfileId,
-    )
-  )
+  if (!Object.prototype.hasOwnProperty.call(MISSION_PROFILES, config.missionProfileId))
     throw new ThermalInputError("不支持的任务剖面。");
+  if (config.customDutyCycle !== undefined) {
+    validateDutyCycle(config.customDutyCycle);
+  }
   if (config.lossModel !== "standard" && config.lossModel !== "s1_map")
     throw new ThermalInputError("不支持的损耗模型。");
   const rotorTopology = resolveRotorTopology(config);
@@ -428,6 +458,7 @@ function prepareModel(options: EngineeringSolveOptions): PreparedModel {
   let waterConductance =
     -capacityFlowWPerK * Math.expm1(-uaJacketRaw / capacityFlowWPerK);
   let sprayConductance = 0;
+  let shaftConductance = 0;
   if (coolingArchitecture === "oil_spray") {
     const gSpray = 0.78 * capacityFlowWPerK;
     const gSplash = 0.22 * capacityFlowWPerK;
@@ -444,6 +475,22 @@ function prepareModel(options: EngineeringSolveOptions): PreparedModel {
     sprayConductance = -gSpray * Math.expm1(-uaSpraySplit / gSpray);
     uaEffective = uaJacketSplit + uaSpraySplit;
   }
+  if (config.rotorShaftOilCooling) {
+    const uaShaftRaw =
+      24 *
+      (operating.flowLMin / 4) ** 0.58 *
+      (coolant.thermalConductivityWmK / 0.139) ** 0.5 *
+      (13.4e-3 / coolant.viscosityPaS) ** 0.2 *
+      (geometry.shaftDiameterMm / 34) *
+      (geometry.coreLengthMm / 130);
+    const gShaft = 0.18 * capacityFlowWPerK;
+    shaftConductance = -gShaft * Math.expm1(-uaShaftRaw / gShaft);
+    uaEffective += uaShaftRaw;
+  }
+  const operatingSpeedRpm = options.operatingSpeedRpm ?? electrical.speedRpm;
+  const operatingTorqueNm =
+    options.operatingTorqueNm ??
+    (9549.2966 * electrical.ratedPowerKw) / Math.max(1, electrical.speedRpm);
   const conductor = CONDUCTORS[config.materials.conductorId];
   const defaultConductor = CONDUCTORS.cu_t2;
   const capacities = Object.fromEntries(
@@ -540,10 +587,13 @@ function prepareModel(options: EngineeringSolveOptions): PreparedModel {
     inletC,
     ambientC,
     flowLMin: operating.flowLMin,
+    operatingSpeedRpm,
+    operatingTorqueNm,
     hydraulics: operating.hydraulics,
     uaEffective,
     waterConductance,
     sprayConductance,
+    shaftConductance,
     scaling,
     capacities,
     links,
@@ -552,9 +602,29 @@ function prepareModel(options: EngineeringSolveOptions): PreparedModel {
   };
 }
 
-function baseLosses(model: PreparedModel): NodeHeatSources {
+function baseLosses(
+  model: PreparedModel,
+  querySpeedRpm = model.operatingSpeedRpm,
+  queryTorqueNm = model.operatingTorqueNm,
+): NodeHeatSources {
   const rotorBridgeFactor = model.rotorTopology === "ipm_v" ? 1.18 : 1;
   const magnetShieldFactor = model.rotorTopology === "ipm_v" ? 0.38 : 1;
+  if (model.config.lossMode === "fem_map") {
+    const fem = interpolateFemLossMap(
+      model.config.femLossMap ?? [],
+      querySpeedRpm,
+      queryTorqueNm,
+    );
+    return {
+      winding: fem.winding,
+      statorTeeth: fem.statorTeeth,
+      statorYoke: fem.statorYoke,
+      rotorIron: fem.rotorIron,
+      magnet: fem.magnet,
+      housing: 0,
+      jacketWall: 0,
+    };
+  }
   if (model.config.lossMode === "manual") {
     return {
       winding: model.config.manualLossesW.winding,
@@ -626,8 +696,18 @@ function evaluateLosses(
   temperatures: NodeTemperatures,
   profileScale: number,
   profileKind: "heat" | "current" = "heat",
+  speedMultiplier = 1,
+  querySpeedRpm = model.operatingSpeedRpm,
+  queryTorqueNm = model.operatingTorqueNm,
 ): EvaluatedLosses {
-  const base = baseLosses(model);
+  const isFemMap = model.config.lossMode === "fem_map";
+  const base = isFemMap
+    ? baseLosses(
+        model,
+        profileKind === "current" ? querySpeedRpm : model.operatingSpeedRpm,
+        profileKind === "current" ? queryTorqueNm : model.operatingTorqueNm,
+      )
+    : baseLosses(model);
   const conductor = CONDUCTORS[model.materials.conductorId];
   const magnet = MAGNETS[model.materials.magnetId];
   const alpha = conductor.alphaPerK;
@@ -644,19 +724,20 @@ function evaluateLosses(
       "恒转矩退磁补流因子非正，当前磁钢/温度组合不可求解。",
     );
   }
-  const dc20W =
-    base.winding *
-    (profileKind === "current" ? profileScale ** 2 : profileScale);
+  const dc20W = isFemMap
+    ? base.winding * (profileKind === "heat" ? profileScale : 1)
+    : base.winding *
+      (profileKind === "current" ? profileScale ** 2 : profileScale);
   const dcConstantW = model.config.resistanceTemperatureFeedback
     ? demagnetizationFactor ** 2 * dc20W * (1 - 20 * alpha)
     : demagnetizationFactor ** 2 * dc20W;
   const dcSlopeWPerK = model.config.resistanceTemperatureFeedback
     ? demagnetizationFactor ** 2 * dc20W * alpha
     : 0;
-  const hairpin = WIRE_DEFINITIONS[model.materials.wireType].hairpin;
+  const hairpin = !isFemMap && WIRE_DEFINITIONS[model.materials.wireType].hairpin;
+  const instantSpeedRpm = Math.max(0, model.electrical.speedRpm * speedMultiplier);
   const ac20W = hairpin
-    ? dc20W *
-      hairpinAcLossRatioAt20C(model.geometry.poles, model.electrical.speedRpm)
+    ? dc20W * hairpinAcLossRatioAt20C(model.geometry.poles, instantSpeedRpm)
     : 0;
   const acAtReferenceW =
     (demagnetizationFactor ** 2 * ac20W) / temperatureFactor;
@@ -680,14 +761,31 @@ function evaluateLosses(
     windingLossW -
     windingSlopeWPerK * temperatures.winding -
     magnetCouplingWPerK * temperatures.magnet;
+  const hasVariableSpeed = !isFemMap && Math.abs(speedMultiplier - 1) > 1e-12;
+  const femHeatScale = profileKind === "heat" ? profileScale : 1;
+  const statorIronScale = isFemMap
+    ? femHeatScale
+    : hasVariableSpeed
+      ? speedMultiplier ** 1.35 * (0.72 + 0.28 * Math.min(2.2, profileScale))
+      : profileScale;
+  const rotorIronScale = isFemMap
+    ? femHeatScale
+    : hasVariableSpeed
+      ? speedMultiplier ** 1.4 * (0.65 + 0.35 * Math.min(2.2, profileScale))
+      : profileScale;
+  const magnetScale = isFemMap
+    ? femHeatScale
+    : hasVariableSpeed
+      ? speedMultiplier ** 1.5 * Math.max(0.2, profileScale)
+      : profileScale;
   return {
     sources: {
       ...base,
       winding: windingLossW,
-      statorTeeth: base.statorTeeth * profileScale,
-      statorYoke: base.statorYoke * profileScale,
-      rotorIron: base.rotorIron * profileScale,
-      magnet: base.magnet * profileScale,
+      statorTeeth: base.statorTeeth * statorIronScale,
+      statorYoke: base.statorYoke * statorIronScale,
+      rotorIron: base.rotorIron * rotorIronScale,
+      magnet: base.magnet * magnetScale,
       housing: 0,
       jacketWall: 0,
     },
@@ -727,6 +825,10 @@ function matrixAndRhs(
   if (model.sprayConductance > 0) {
     matrix[NODE_INDEX.winding][NODE_INDEX.winding] += model.sprayConductance;
     rhs[NODE_INDEX.winding] += model.sprayConductance * model.inletC;
+  }
+  if (model.shaftConductance > 0) {
+    matrix[NODE_INDEX.rotorIron][NODE_INDEX.rotorIron] += model.shaftConductance;
+    rhs[NODE_INDEX.rotorIron] += model.shaftConductance * model.inletC;
   }
   matrix[NODE_INDEX.winding][NODE_INDEX.winding] -= evaluated.windingSlopeWPerK;
   matrix[NODE_INDEX.winding][NODE_INDEX.magnet] -=
@@ -780,6 +882,10 @@ function nodalResidual(
     residual[NODE_INDEX.winding] -=
       model.sprayConductance * (temperatures.winding - model.inletC);
   }
+  if (model.shaftConductance > 0) {
+    residual[NODE_INDEX.rotorIron] -=
+      model.shaftConductance * (temperatures.rotorIron - model.inletC);
+  }
   return residual;
 }
 
@@ -787,10 +893,12 @@ function waterBoundary(
   model: PreparedModel,
   jacketWallC: number,
   windingC = jacketWallC,
+  rotorIronC = jacketWallC,
 ): {
   waterHeatW: number;
   jacketHeatW: number;
   sprayHeatW: number;
+  shaftHeatW: number;
   outletC: number;
   deltaTK: number;
   waterSegments: readonly WaterSegment[];
@@ -802,14 +910,15 @@ function waterBoundary(
     60000;
   const jacketHeatW = model.waterConductance * (jacketWallC - model.inletC);
   const sprayHeatW = model.sprayConductance * (windingC - model.inletC);
-  const waterHeatW = jacketHeatW + sprayHeatW;
+  const shaftHeatW = model.shaftConductance * (rotorIronC - model.inletC);
+  const waterHeatW = jacketHeatW + sprayHeatW + shaftHeatW;
   const outletC = model.inletC + waterHeatW / capacityFlow;
   const fullDenominator = -Math.expm1(-model.uaEffective / capacityFlow);
   const waterSegments = Array.from(
     { length: WATER_SEGMENT_COUNT },
     (_, index) => {
       const fractionUA = (index + 1) / WATER_SEGMENT_COUNT;
-      if (model.sprayConductance === 0) {
+      if (model.sprayConductance === 0 && model.shaftConductance === 0) {
         const conductance =
           -capacityFlow *
           Math.expm1((-model.uaEffective * fractionUA) / capacityFlow);
@@ -837,6 +946,7 @@ function waterBoundary(
     waterHeatW,
     jacketHeatW,
     sprayHeatW,
+    shaftHeatW,
     outletC,
     deltaTK: outletC - model.inletC,
     waterSegments,
@@ -907,6 +1017,94 @@ export function estimateEndWindingHotspotC(
   );
 }
 
+export function computeAxialThermalProfile(options: {
+  readonly hotspotC: number;
+  readonly endWindingRiseK: number;
+  readonly deltaTK: number;
+  readonly speedRpm: number;
+  readonly torqueNm: number;
+  readonly shaftDiameterMm: number;
+  readonly wireType: WireType;
+  readonly waterwayTopology: WaterwayConfig["topology"];
+  readonly coolingArchitecture: CoolingArchitecture;
+}): AxialThermalProfile {
+  const safeSpeed = Math.max(0, options.speedRpm);
+  const safeTorque = Math.max(0, options.torqueNm);
+  const omega = (2 * Math.PI * safeSpeed) / 60;
+  const shaftRatio = Math.max(0.4, options.shaftDiameterMm / 34);
+  const viscousTorqueNm =
+    0.032 * shaftRatio ** 2.2 * (safeSpeed / 3000) ** 0.65;
+  const loadTorqueNm = 0.00085 * safeTorque * shaftRatio;
+  const bearingFrictionW = omega * (viscousTorqueNm + loadTorqueNm);
+  const streamSkewFactor =
+    options.waterwayTopology === "axial_serpentine" ? 0.42 : 0.85;
+  const sprayDamping =
+    options.coolingArchitecture === "oil_spray"
+      ? 0.48
+      : options.coolingArchitecture === "hybrid_jacket_spray"
+        ? 0.6
+        : 1;
+  const bearingSkewK = Math.min(9.5, bearingFrictionW * 0.055 * sprayDamping);
+  const crownAsymmetryK =
+    Math.max(0, options.endWindingRiseK) *
+    (options.wireType === "hairpin_flat" ? 0.24 : 0.14) *
+    sprayDamping;
+  const axialSkewK =
+    streamSkewFactor * Math.max(0, options.deltaTK) * sprayDamping +
+    bearingSkewK +
+    crownAsymmetryK;
+  return {
+    driveEndHotspotC: options.hotspotC + 0.5 * axialSkewK,
+    nonDriveEndHotspotC: options.hotspotC - 0.5 * axialSkewK,
+    axialSkewK,
+    bearingFrictionW,
+    hottestEnd: "DE",
+  };
+}
+
+export function summarizeTransientPeaks(
+  frames: readonly EngineeringFrame[],
+  insulationRatedC: number,
+  magnetRatedC: number,
+): TransientPeakSummary {
+  let peakHotspotC = -Infinity;
+  let peakHotspotTimeS = 0;
+  let peakMagnetC = -Infinity;
+  let peakMagnetTimeS = 0;
+  let peakTotalLossW = 0;
+  for (const frame of frames) {
+    if (frame.endWindingHotspotC > peakHotspotC) {
+      peakHotspotC = frame.endWindingHotspotC;
+      peakHotspotTimeS = frame.timeSeconds;
+    }
+    if (frame.nodeTemperatures.magnet > peakMagnetC) {
+      peakMagnetC = frame.nodeTemperatures.magnet;
+      peakMagnetTimeS = frame.timeSeconds;
+    }
+    const frameLossW = Object.values(frame.heatSources).reduce(
+      (sum, value) => sum + value,
+      0,
+    );
+    if (frameLossW > peakTotalLossW) {
+      peakTotalLossW = frameLossW;
+    }
+  }
+  const safeHotspot = Number.isFinite(peakHotspotC) ? peakHotspotC : insulationRatedC;
+  const safeMagnet = Number.isFinite(peakMagnetC) ? peakMagnetC : magnetRatedC;
+  const minInsulationMarginC = insulationRatedC - safeHotspot;
+  const minMagnetMarginC = magnetRatedC - safeMagnet;
+  return {
+    peakHotspotC: safeHotspot,
+    peakHotspotTimeS,
+    peakMagnetC: safeMagnet,
+    peakMagnetTimeS,
+    peakTotalLossW,
+    minInsulationMarginC,
+    minMagnetMarginC,
+    s2Pass: minInsulationMarginC >= 0 && minMagnetMarginC >= 0,
+  };
+}
+
 function decorateSteady(
   result: ReturnType<typeof solveSteadyDirect>,
   model: PreparedModel,
@@ -916,19 +1114,31 @@ function decorateSteady(
     result.heatSources.winding,
     model.config.materials,
   );
+  const endRiseK = hotspot - result.nodeTemperatures.winding;
   const insulation = INSULATIONS[model.config.materials.insulationId];
   const magnet = MAGNETS[model.config.materials.magnetId];
   return {
     ...result,
     windingLossW: result.heatSources.winding,
     endWindingHotspotC: hotspot,
-    endWindingRiseK: hotspot - result.nodeTemperatures.winding,
+    endWindingRiseK: endRiseK,
     insulationMarginC: insulation.ratedTempC - hotspot,
     magnetMarginC: magnet.ratedTempC - result.nodeTemperatures.magnet,
     magnetHcjMarginRatio:
       1 + magnet.alphaHcjPerK * (result.nodeTemperatures.magnet - 20),
     hydraulics: model.hydraulics,
     effectiveUaWK: model.uaEffective,
+    axialProfile: computeAxialThermalProfile({
+      hotspotC: hotspot,
+      endWindingRiseK: endRiseK,
+      deltaTK: result.deltaTK,
+      speedRpm: model.operatingSpeedRpm,
+      torqueNm: model.operatingTorqueNm,
+      shaftDiameterMm: model.geometry.shaftDiameterMm,
+      wireType: model.config.materials.wireType,
+      waterwayTopology: model.config.waterway.topology,
+      coolingArchitecture: model.coolingArchitecture,
+    }),
     modelLabel: "baseline",
   };
 }
@@ -938,6 +1148,8 @@ function decorateTransient(
   model: PreparedModel,
 ): EngineeringTransientResult {
   const dynamics = computeEndWindingDynamics(model.config.materials);
+  const insulation = INSULATIONS[model.config.materials.insulationId];
+  const magnet = MAGNETS[model.config.materials.magnetId];
   let hotspotRise = 0;
   const frames: EngineeringFrame[] = result.frames.map((frame) => {
     const targetRise =
@@ -949,12 +1161,28 @@ function decorateTransient(
     hotspotRise +=
       (targetRise - hotspotRise) *
       (1 - Math.exp(-result.dtSeconds / dynamics.timeConstantS));
+    const hotspotC = frame.nodeTemperatures.winding + hotspotRise;
+    const scale = frame.timeSeconds < 600 ? 0.6 : 1;
     return {
       ...frame,
       windingLossW: frame.heatSources.winding,
-      endWindingHotspotC: frame.nodeTemperatures.winding + hotspotRise,
+      endWindingHotspotC: hotspotC,
       endWindingRiseK: hotspotRise,
       effectiveUaWK: model.uaEffective,
+      instantSpeedRpm: model.operatingSpeedRpm,
+      instantTorqueNm: model.operatingTorqueNm * Math.sqrt(scale),
+      loadMultiplier: scale,
+      axialProfile: computeAxialThermalProfile({
+        hotspotC,
+        endWindingRiseK: hotspotRise,
+        deltaTK: frame.deltaTK,
+        speedRpm: model.operatingSpeedRpm,
+        torqueNm: model.operatingTorqueNm * Math.sqrt(scale),
+        shaftDiameterMm: model.geometry.shaftDiameterMm,
+        wireType: model.config.materials.wireType,
+        waterwayTopology: model.config.waterway.topology,
+        coolingArchitecture: model.coolingArchitecture,
+      }),
       modelLabel: "baseline",
     };
   });
@@ -967,9 +1195,11 @@ function decorateTransient(
     hydraulics: model.hydraulics,
     effectiveUaWK: model.uaEffective,
     missionProfileId: "standard_step",
-    insulationAging: integrateInsulationAging(
+    insulationAging: integrateInsulationAging(frames, insulation.ratedTempC),
+    peakSummary: summarizeTransientPeaks(
       frames,
-      INSULATIONS[model.config.materials.insulationId].ratedTempC,
+      insulation.ratedTempC,
+      magnet.ratedTempC,
     ),
     modelLabel: "baseline",
   };
@@ -1026,6 +1256,7 @@ function solveEngineeringSteadyAdvanced(
     model,
     temperatures.jacketWall,
     temperatures.winding,
+    temperatures.rotorIron,
   );
   const airHeatW =
     (temperatures.housing - model.ambientC) /
@@ -1045,6 +1276,7 @@ function solveEngineeringSteadyAdvanced(
     model.config.materials.wireType,
     model.coolingArchitecture,
   );
+  const endRiseK = hotspot - temperatures.winding;
   const insulation = INSULATIONS[model.config.materials.insulationId];
   const magnet = MAGNETS[model.config.materials.magnetId];
   return {
@@ -1057,19 +1289,32 @@ function solveEngineeringSteadyAdvanced(
     waterHeatW: water.waterHeatW,
     jacketHeatW: water.jacketHeatW,
     sprayHeatW: water.sprayHeatW,
+    shaftHeatW: water.shaftHeatW,
     sprayConductanceWK: model.sprayConductance,
+    shaftConductanceWK: model.shaftConductance,
     airHeatW,
     waterSegments: water.waterSegments,
     residualW: residual,
     totalLossW: totalLoss,
     windingLossW: evaluated.sources.winding,
     endWindingHotspotC: hotspot,
-    endWindingRiseK: hotspot - temperatures.winding,
+    endWindingRiseK: endRiseK,
     insulationMarginC: insulation.ratedTempC - hotspot,
     magnetMarginC: magnet.ratedTempC - temperatures.magnet,
     magnetHcjMarginRatio: 1 + magnet.alphaHcjPerK * (temperatures.magnet - 20),
     hydraulics: model.hydraulics,
     effectiveUaWK: model.uaEffective,
+    axialProfile: computeAxialThermalProfile({
+      hotspotC: hotspot,
+      endWindingRiseK: endRiseK,
+      deltaTK: water.deltaTK,
+      speedRpm: model.operatingSpeedRpm,
+      torqueNm: model.operatingTorqueNm,
+      shaftDiameterMm: model.geometry.shaftDiameterMm,
+      wireType: model.config.materials.wireType,
+      waterwayTopology: model.config.waterway.topology,
+      coolingArchitecture: model.coolingArchitecture,
+    }),
     modelLabel: "engineering",
   };
 }
@@ -1097,6 +1342,14 @@ function solveEngineeringTransientAdvanced(
   let waterJ = 0;
   let airJ = 0;
 
+  const activeDutyCycle =
+    model.config.missionProfileId === "custom_csv"
+      ? (model.config.customDutyCycle ?? parseDutyCycleCsv(SAMPLE_DUTY_CYCLE_CSV))
+      : undefined;
+  const baseSpeedRpm = model.electrical.speedRpm;
+  const baseTorqueNm =
+    (9549.2966 * model.electrical.ratedPowerKw) / Math.max(1, baseSpeedRpm);
+
   const makeFrame = (
     timeSeconds: number,
     frameTemperatures: NodeTemperatures,
@@ -1106,6 +1359,7 @@ function solveEngineeringTransientAdvanced(
     storageW: number,
     nodeStorageW: NodeHeatSources,
     residualW: number,
+    instant: ReturnType<typeof evaluateMissionInstant>,
     updateHotspot: boolean,
   ): EngineeringFrame => {
     if (updateHotspot) {
@@ -1121,6 +1375,7 @@ function solveEngineeringTransientAdvanced(
         (targetRise - hotspotRise) *
         (1 - Math.exp(-dtSeconds / dynamics.timeConstantS));
     }
+    const hotspotC = frameTemperatures.winding + hotspotRise;
     return {
       timeSeconds,
       nodeTemperatures: frameTemperatures,
@@ -1131,36 +1386,57 @@ function solveEngineeringTransientAdvanced(
       waterHeatW: water.waterHeatW,
       jacketHeatW: water.jacketHeatW,
       sprayHeatW: water.sprayHeatW,
+      shaftHeatW: water.shaftHeatW,
       sprayConductanceWK: model.sprayConductance,
+      shaftConductanceWK: model.shaftConductance,
       airHeatW,
       storageW,
       nodeStorageW,
       residualW,
       waterSegments: water.waterSegments,
       windingLossW: sources.winding,
-      endWindingHotspotC: frameTemperatures.winding + hotspotRise,
+      endWindingHotspotC: hotspotC,
       endWindingRiseK: hotspotRise,
       effectiveUaWK: model.uaEffective,
+      instantSpeedRpm: instant.speedRpm,
+      instantTorqueNm: instant.torqueNm,
+      loadMultiplier: instant.currentMultiplier,
+      axialProfile: computeAxialThermalProfile({
+        hotspotC,
+        endWindingRiseK: hotspotRise,
+        deltaTK: water.deltaTK,
+        speedRpm: instant.speedRpm,
+        torqueNm: instant.torqueNm,
+        shaftDiameterMm: model.geometry.shaftDiameterMm,
+        wireType: model.config.materials.wireType,
+        waterwayTopology: model.config.waterway.topology,
+        coolingArchitecture: model.coolingArchitecture,
+      }),
       modelLabel: "engineering",
     };
   };
 
-  const initialProfileScale = missionLossScaleAt(
+  const initialInstant = evaluateMissionInstant(
     model.config.missionProfileId,
     0,
+    baseSpeedRpm,
+    baseTorqueNm,
+    activeDutyCycle,
   );
-  const initialProfileKind =
-    model.config.missionProfileId === "standard_step" ? "heat" : "current";
   const initialEvaluated = evaluateLosses(
     model,
     initialTemperatures,
-    initialProfileScale,
-    initialProfileKind,
+    initialInstant.currentMultiplier,
+    initialInstant.profileKind,
+    initialInstant.speedMultiplier,
+    initialInstant.speedRpm,
+    initialInstant.torqueNm,
   );
   const initialWater = waterBoundary(
     model,
     initialTemperatures.jacketWall,
     initialTemperatures.winding,
+    initialTemperatures.rotorIron,
   );
   const initialAir =
     (initialTemperatures.housing - model.ambientC) /
@@ -1184,28 +1460,41 @@ function solveEngineeringTransientAdvanced(
         ) as NodeHeatSources,
       ),
       0,
+      initialInstant,
       false,
     ),
   ];
 
   for (let step = 1; step <= stepCount; step += 1) {
     const timeSeconds = step * dtSeconds;
-    const profileScale = missionLossScaleAt(
+    const stepInstant = evaluateMissionInstant(
       model.config.missionProfileId,
       timeSeconds - dtSeconds,
+      baseSpeedRpm,
+      baseTorqueNm,
+      activeDutyCycle,
     );
-    const profileKind =
-      model.config.missionProfileId === "standard_step" ? "heat" : "current";
+    const frameInstant = evaluateMissionInstant(
+      model.config.missionProfileId,
+      timeSeconds,
+      baseSpeedRpm,
+      baseTorqueNm,
+      activeDutyCycle,
+    );
     const evaluated = evaluateLosses(
       model,
       temperatures,
-      profileScale,
-      profileKind,
+      stepInstant.currentMultiplier,
+      stepInstant.profileKind,
+      stepInstant.speedMultiplier,
+      stepInstant.speedRpm,
+      stepInstant.torqueNm,
     );
     const water = waterBoundary(
       model,
       temperatures.jacketWall,
       temperatures.winding,
+      temperatures.rotorIron,
     );
     const airHeatW =
       (temperatures.housing - model.ambientC) /
@@ -1258,6 +1547,7 @@ function solveEngineeringTransientAdvanced(
         storageW,
         Object.freeze({ ...nodeStorage }),
         maxResidual,
+        frameInstant,
         true,
       ),
     );
@@ -1270,13 +1560,15 @@ function solveEngineeringTransientAdvanced(
     0,
   );
   const residualJ = inputJ - waterJ - airJ - storageJ;
+  const relativeResidual =
+    inputJ > 1e-9 ? Math.abs(residualJ) / inputJ : Math.abs(residualJ);
   const energy: TransientEnergy = {
     inputJ,
     waterJ,
     airJ,
     storageJ,
     residualJ,
-    relativeResidual: Math.abs(residualJ) / inputJ,
+    relativeResidual,
   };
   if (
     !Number.isFinite(energy.relativeResidual) ||
@@ -1286,6 +1578,9 @@ function solveEngineeringTransientAdvanced(
       `瞬态累计能量相对残差 ${energy.relativeResidual} 超过 1e-8。`,
     );
   }
+  const insulationRatedC =
+    INSULATIONS[model.config.materials.insulationId].ratedTempC;
+  const magnetRatedC = MAGNETS[model.config.materials.magnetId].ratedTempC;
   return {
     dtSeconds,
     durationSeconds: 1800,
@@ -1295,9 +1590,11 @@ function solveEngineeringTransientAdvanced(
     hydraulics: model.hydraulics,
     effectiveUaWK: model.uaEffective,
     missionProfileId: model.config.missionProfileId,
-    insulationAging: integrateInsulationAging(
+    insulationAging: integrateInsulationAging(frames, insulationRatedC),
+    peakSummary: summarizeTransientPeaks(
       frames,
-      INSULATIONS[model.config.materials.insulationId].ratedTempC,
+      insulationRatedC,
+      magnetRatedC,
     ),
     modelLabel: "engineering",
   };

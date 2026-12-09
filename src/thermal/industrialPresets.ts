@@ -285,12 +285,21 @@ export function generateThermalCsvDatasheet(
     ["Hydraulics", "Reynolds Number", Number(steady.hydraulics.reynolds.toFixed(1)), "-"],
     ["Hydraulics", "Effective UA", Number(steady.effectiveUaWK.toFixed(2)), "W/K"],
     ["ThermalKPI", "End-Winding Hotspot", Number(steady.endWindingHotspotC.toFixed(2)), "degC"],
+    ...(steady.axialProfile
+      ? ([
+          ["ThermalKPI", "Drive-End (DE) Hotspot", Number(steady.axialProfile.driveEndHotspotC.toFixed(2)), "degC"],
+          ["ThermalKPI", "Non-Drive-End (NDE) Hotspot", Number(steady.axialProfile.nonDriveEndHotspotC.toFixed(2)), "degC"],
+          ["ThermalKPI", "Axial DE-NDE Skew", Number(steady.axialProfile.axialSkewK.toFixed(2)), "K"],
+          ["ThermalKPI", "High-Speed Bearing Friction", Number(steady.axialProfile.bearingFrictionW.toFixed(2)), "W"],
+        ] as Array<[string, string, string | number, string]>)
+      : []),
     ["ThermalKPI", "Insulation Safety Margin", Number(steady.insulationMarginC.toFixed(2)), "K"],
     ["ThermalKPI", "Magnet Safety Margin", Number(steady.magnetMarginC.toFixed(2)), "K"],
     ["HeatBalance", "Total Electromagnetic Loss", Number(steady.totalLossW.toFixed(2)), "W"],
     ["HeatBalance", "Coolant Total Extracted Heat", Number(steady.waterHeatW.toFixed(2)), "W"],
     ["HeatBalance", "Outer Jacket Heat Extraction", Number((steady.jacketHeatW ?? steady.waterHeatW).toFixed(2)), "W"],
     ["HeatBalance", "Direct End-Spray Heat Extraction", Number((steady.sprayHeatW ?? 0).toFixed(2)), "W"],
+    ["HeatBalance", "Hollow-Shaft Rotor Cooling Extraction", Number((steady.shaftHeatW ?? 0).toFixed(2)), "W"],
     ["HeatBalance", "Ambient Air Natural Convection", Number(steady.airHeatW.toFixed(2)), "W"],
     ["HeatBalance", "Nodal Conservation Max Residual", steady.residualW.toExponential(3), "W"],
   ];

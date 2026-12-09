@@ -16,6 +16,8 @@ export interface EndWindingInput {
   slotFillFactor: number;
   coreTemperatureC: number;
   hotspotTemperatureC: number;
+  driveEndHotspotC?: number;
+  nonDriveEndHotspotC?: number;
   colorMaxC: 125 | 180;
   thermalAvailable: boolean;
 }
@@ -315,18 +317,22 @@ function applyEndWindingColors(
   hotspotTemperatureC: number,
   colorMaxC: 125 | 180,
   thermalAvailable: boolean,
+  driveEndHotspotC = hotspotTemperatureC,
+  nonDriveEndHotspotC = hotspotTemperatureC,
 ): void {
   const position = geometry.getAttribute("position");
   const colors = new Float32Array(position.count * 3);
   const previewColor = new THREE.Color(PREVIEW_COLORS.winding);
   for (let index = 0; index < position.count; index += 1) {
+    const z = position.getZ(index);
     const u = clamp(
-      (Math.abs(position.getZ(index)) - coreLengthMm / 2) / overhangSpanMm,
+      (Math.abs(z) - coreLengthMm / 2) / overhangSpanMm,
       0,
       1,
     );
+    const targetEndHotspot = z >= 0 ? driveEndHotspotC : nonDriveEndHotspotC;
     const localTemperatureC =
-      coreTemperatureC + (hotspotTemperatureC - coreTemperatureC) * u;
+      coreTemperatureC + (targetEndHotspot - coreTemperatureC) * u;
     const color = thermalAvailable
       ? temperatureToThreeColor(localTemperatureC, colorMaxC)
       : previewColor;
@@ -684,6 +690,8 @@ export function buildEndWindings(input: EndWindingInput): EndWindingResult {
     input.hotspotTemperatureC,
     input.colorMaxC,
     input.thermalAvailable,
+    input.driveEndHotspotC ?? input.hotspotTemperatureC,
+    input.nonDriveEndHotspotC ?? input.hotspotTemperatureC,
   );
   const bindingGeometry = mergeMeshGeometries(bindings, {
     wireType,

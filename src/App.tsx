@@ -98,6 +98,12 @@ function cloneEngineering(
     materials: { ...config.materials },
     waterway: { ...config.waterway },
     manualLossesW: { ...config.manualLossesW },
+    ...(config.femLossMap
+      ? { femLossMap: config.femLossMap.map((point) => ({ ...point })) }
+      : {}),
+    ...(config.customDutyCycle
+      ? { customDutyCycle: config.customDutyCycle.map((point) => ({ ...point })) }
+      : {}),
   };
 }
 
@@ -121,11 +127,18 @@ function validateEngineeringConfig(
   if (![1, 1.5, 2.2].includes(config.absolutePressureBar))
     errors.absolutePressureBar = "回路压力必须为 1.0 / 1.5 / 2.2 bar";
   if (
-    !["standard_step", "evtol_mission", "ev_climb"].includes(
+    !Object.prototype.hasOwnProperty.call(
+      MISSION_PROFILES,
       config.missionProfileId,
     )
   )
     errors.missionProfileId = "任务剖面不合法";
+  if (
+    config.lossMode === "fem_map" &&
+    (!config.femLossMap || config.femLossMap.length < 4)
+  ) {
+    errors.femLossMap = "电磁损耗表至少需要 4 个工况点";
+  }
   if (config.lossMode === "manual") {
     for (const node of Object.keys(DEFAULT_MANUAL_LOSSES) as Array<
       keyof typeof DEFAULT_MANUAL_LOSSES

@@ -521,6 +521,8 @@ export default function ResultsPanel({
   const engineeringFields = snapshot as {
     windingLossW?: number;
     endWindingHotspotC?: number;
+    shaftHeatW?: number;
+    axialProfile?: import("../thermal/types").AxialThermalProfile;
   };
   const windingLossW =
     engineeringFields.windingLossW ?? snapshot.heatSources.winding;
@@ -648,7 +650,9 @@ export default function ResultsPanel({
         <small>
           {engineering.lossMode === "inferred"
             ? "电气推算损耗"
-            : "手动五节点损耗"}{" "}
+            : engineering.lossMode === "fem_map"
+              ? "Maxwell 电磁损耗表插值"
+              : "手动五节点损耗"}{" "}
           · {engineering.pumpId === "manual" ? "恒流" : "P–Q 工作点"}
         </small>
       </div>
@@ -756,6 +760,64 @@ export default function ResultsPanel({
           </i>
         </div>
       </div>
+
+      {engineeringFields.axialProfile && (
+        <div className="axial-skew-card" data-testid="axial-skew-card">
+          <div className="axial-skew-header">
+            <strong>前后端轴向偏温 & 轴承生热</strong>
+            <span className="axial-skew-badge">
+              轴向温差 +{engineeringFields.axialProfile.axialSkewK.toFixed(1)} K
+            </span>
+          </div>
+          <div className="axial-skew-ends">
+            <div className="axial-end cool">
+              <span>非驱动端 NDE（进液侧）</span>
+              <strong>
+                {engineeringFields.axialProfile.nonDriveEndHotspotC.toFixed(1)}{" "}
+                ℃
+              </strong>
+            </div>
+            <div className="axial-arrow" aria-hidden="true">
+              →
+            </div>
+            <div
+              className={`axial-end warm ${
+                engineeringFields.axialProfile.driveEndHotspotC >
+                insulationLimit
+                  ? "danger"
+                  : ""
+              }`}
+            >
+              <span>驱动端 DE（出液+负载侧）</span>
+              <strong>
+                {engineeringFields.axialProfile.driveEndHotspotC.toFixed(1)} ℃
+              </strong>
+            </div>
+          </div>
+          <div className="axial-skew-footer">
+            <span>
+              高速轴承摩擦生热{" "}
+              <b>
+                {engineeringFields.axialProfile.bearingFrictionW.toFixed(1)} W
+              </b>
+            </span>
+            {(engineeringFields.shaftHeatW ?? 0) > 0.1 && (
+              <span className="shaft-cooling-tag">
+                ❄ 空心轴直抽转子{" "}
+                <b>{(engineeringFields.shaftHeatW ?? 0).toFixed(1)} W</b>
+              </span>
+            )}
+          </div>
+          {engineeringFields.axialProfile.driveEndHotspotC > insulationLimit &&
+            hotspotC <= insulationLimit && (
+              <p className="axial-skew-warning">
+                ⚠️ 平均热点仍在红线内，但驱动端局部已达{" "}
+                {engineeringFields.axialProfile.driveEndHotspotC.toFixed(1)} ℃
+                超过 {insulationLimit} ℃！
+              </p>
+            )}
+        </div>
+      )}
 
       {thermalBreakdown && (
         <div className="thermal-breakdown">

@@ -1,7 +1,8 @@
 import { ThermalInputError } from './errors';
 import { COOLANT_LABELS, type CoolantId } from './coolantProps';
 import type { EngineeringConfig, LossMode } from './engineeringModel';
-import { MISSION_PROFILES, type MissionProfileId } from './mission';
+import { validateFemLossMap, type FemLossPoint } from './femLossMap';
+import { MISSION_PROFILES, validateDutyCycle, type DutyCyclePoint, type MissionProfileId } from './mission';
 import { PUMP_CURVES, validateWaterway, type PumpId } from './hydraulics';
 import {
   CONDUCTORS,
@@ -70,7 +71,13 @@ const ENGINEERING_KEYS = [
   'absolutePressureBar', 'slotResistanceScale', 'contactResistanceScale',
   'missionProfileId', 'lossModel',
 ] as const;
-const OPTIONAL_ENGINEERING_KEYS = ['rotorTopology', 'coolingArchitecture'] as const;
+const OPTIONAL_ENGINEERING_KEYS = [
+  'rotorTopology',
+  'coolingArchitecture',
+  'rotorShaftOilCooling',
+  'femLossMap',
+  'customDutyCycle',
+] as const;
 const MATERIAL_KEYS = [
   'conductorId', 'wireType', 'insulationId', 'steelId', 'magnetId', 'housingId',
   'slotFillFactor', 'interferenceGapMm',
@@ -222,7 +229,7 @@ function normalizeEngineering(value: unknown, path: string): LabEngineeringConfi
     waterway,
     coolantId: oneOf(object.coolantId, Object.keys(COOLANT_LABELS), `${path}.coolantId`) as CoolantId,
     pumpId: oneOf(object.pumpId, Object.keys(PUMP_CURVES), `${path}.pumpId`) as PumpId,
-    lossMode: oneOf(object.lossMode, ['inferred', 'manual'] as const, `${path}.lossMode`) as LossMode,
+    lossMode: oneOf(object.lossMode, ['inferred', 'manual', 'fem_map'] as const, `${path}.lossMode`) as LossMode,
     manualLossesW,
     resistanceTemperatureFeedback: boolean(object.resistanceTemperatureFeedback, `${path}.resistanceTemperatureFeedback`),
     constantTorqueDemagnetizationCompensation: boolean(object.constantTorqueDemagnetizationCompensation, `${path}.constantTorqueDemagnetizationCompensation`),
@@ -247,6 +254,64 @@ function normalizeEngineering(value: unknown, path: string): LabEngineeringConfi
             ['water_jacket', 'oil_spray', 'hybrid_jacket_spray'] as const,
             `${path}.coolingArchitecture`,
           ),
+        }
+      : {}),
+    ...(object.rotorShaftOilCooling !== undefined
+      ? {
+          rotorShaftOilCooling: boolean(
+            object.rotorShaftOilCooling,
+            `${path}.rotorShaftOilCooling`,
+          ),
+        }
+      : {}),
+    ...(object.femLossMap !== undefined
+      ? {
+          femLossMap: (() => {
+            if (!Array.isArray(object.femLossMap)) {
+              throw new TypeError(`${path}.femLossMap必须是数组。`);
+            }
+            const points: FemLossPoint[] = object.femLossMap.map((entry, idx) => {
+              const row = exactObject(
+                entry,
+                ['speedRpm', 'torqueNm', 'windingW', 'statorTeethW', 'statorYokeW', 'rotorIronW', 'magnetW'] as const,
+                `${path}.femLossMap[${idx}]`,
+              );
+              return {
+                speedRpm: finiteNumber(row.speedRpm, `${path}.femLossMap[${idx}].speedRpm`, 0, 100000),
+                torqueNm: finiteNumber(row.torqueNm, `${path}.femLossMap[${idx}].torqueNm`, 0, 50000),
+                windingW: finiteNumber(row.windingW, `${path}.femLossMap[${idx}].windingW`, 0, 500000),
+                statorTeethW: finiteNumber(row.statorTeethW, `${path}.femLossMap[${idx}].statorTeethW`, 0, 500000),
+                statorYokeW: finiteNumber(row.statorYokeW, `${path}.femLossMap[${idx}].statorYokeW`, 0, 500000),
+                rotorIronW: finiteNumber(row.rotorIronW, `${path}.rotorIronW`, 0, 500000),
+                magnetW: finiteNumber(row.magnetW, `${path}.magnetW`, 0, 500000),
+              };
+            });
+            validateFemLossMap(points);
+            return points;
+          })(),
+        }
+      : {}),
+    ...(object.customDutyCycle !== undefined
+      ? {
+          customDutyCycle: (() => {
+            if (!Array.isArray(object.customDutyCycle)) {
+              throw new TypeError(`${path}.customDutyCycle必须是数组。`);
+            }
+            const points: DutyCyclePoint[] = object.customDutyCycle.map((entry, idx) => {
+              const row = exactObject(
+                entry,
+                ['timeS', 'speedRpm', 'torqueNm'] as const,
+                `${path}.customDutyCycle[${idx}]`,
+              );
+              return {
+                timeS: finiteNumber(row.timeS, `${path}.customDutyCycle[${idx}].timeS`, 0, 1800),
+                speedRpm: finiteNumber(row.speedRpm, `${path}.customDutyCycle[${idx}].speedRpm`, 0, 100000),
+                torqueNm: finiteNumber(row.torqueNm, `${path}.customDutyCycle[${idx}].torqueNm`, 0, 50000),
+              };
+            });
+            validateDutyCycle(points);
+            return points;
+          })(),
         }
       : {}),
   };
