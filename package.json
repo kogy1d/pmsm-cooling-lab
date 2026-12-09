@@ -1,0 +1,53 @@
+{
+  "name": "pmsm-cooling-lab",
+  "version": "1.0.0",
+  "description": "Interactive browser-based 3D PMSM water-jacket thermal lab with 7-node energy-conserving LPTN, parametric Hairpin stator cutaway, pump P-Q coupling, and analytical benchmarks.",
+  "license": "Apache-2.0",
+  "author": "kogy1d",
+  "homepage": "https://kogy1d.github.io/pmsm-cooling-lab/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/kogy1d/pmsm-cooling-lab.git"
+  },
+  "keywords": [
+    "pmsm",
+    "electric-motor",
+    "thermal-management",
+    "lumped-parameter-thermal-network",
+    "lptn",
+    "water-jacket",
+    "hairpin-winding",
+    "threejs",
+    "cae",
+    "fsae"
+  ],
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "tsc -b && vite build",
+    "preview": "vite preview --host 0.0.0.0",
+    "typecheck": "tsc -b --pretty false",
+    "lint": "tsc --noEmit --pretty false",
+    "test": "vitest run",
+    "baseline": "vite-node scripts/check-baseline.ts",
+    "test:watch": "vitest",
+    "test:e2e": "playwright test"
+  },
+  "dependencies": {
+    "@types/three": "^0.180.0",
+    "react": "^19.1.1",
+    "react-dom": "^19.1.1",
+    "three": "^0.180.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.6",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^5.0.4",
+    "prettier": "^3.10.1",
+    "typescript": "~5.9.3",
+    "vite": "^7.1.7",
+    "vitest": "^3.2.4"
+  }
+}

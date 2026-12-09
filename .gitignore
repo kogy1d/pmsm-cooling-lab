@@ -1,0 +1,12 @@
+node_modules/
+dist/
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+screenshots/
+*.tsbuildinfo
+*.local
+.DS_Store
+.agents/
+.specify/
