@@ -1,111 +1,106 @@
 <div align="center">
 
-# PMSM Water-Jacket Cooling Lab
-### 纯前端永磁同步电机水套冷却三维交互与热流初筛实验室
+# 🔥 电动车爬长坡电机快烧了，把水泵开到最大有用吗？
+### EV Motor Overheat Lab — 一个点开浏览器就能玩的 3D 电机散热反直觉实验室
 
-[![Live Demo](https://img.shields.io/badge/Live_Demo-GitHub_Pages-0b8c87?style=for-the-badge)](https://kogy1d.github.io/pmsm-cooling-lab/)
-[![CI & Pages](https://img.shields.io/github/actions/workflow/status/kogy1d/pmsm-cooling-lab/deploy.yml?branch=main&style=for-the-badge&label=CI_%26_Deploy)](https://github.com/kogy1d/pmsm-cooling-lab/actions)
-[![Unit Tests](https://img.shields.io/badge/Tests-319_Passing-176855?style=for-the-badge)](./tests)
-[![Benchmarks](https://img.shields.io/badge/Analytical_Benchmarks-5%2F5_Verified-d97757?style=for-the-badge)](./src/thermal)
-[![Speedup](https://img.shields.io/badge/Solver_%26_3D_Kernel-127x_Faster_(4.3ms)-0b8c87?style=for-the-badge)](./src/thermal)
-[![License](https://img.shields.io/badge/License-Apache_2.0-1e1b18?style=for-the-badge)](./LICENSE)
+[![👉 10秒在线试玩](https://img.shields.io/badge/🎮_点此直接在线试玩-免安装_3D_交互实验室-0b8c87?style=for-the-badge)](https://kogy1d.github.io/pmsm-cooling-lab/)
+[![CI & Pages](https://img.shields.io/github/actions/workflow/status/kogy1d/pmsm-cooling-lab/deploy.yml?branch=main&style=for-the-badge&label=自动构建部署)](https://github.com/kogy1d/pmsm-cooling-lab/actions)
+[![322 Tests](https://img.shields.io/badge/物理与几何验证-322_项全通过-176855?style=for-the-badge)](./tests)
+[![Speed](https://img.shields.io/badge/全链路求解速度-4.3_毫秒_(127x)-d97757?style=for-the-badge)](./src/thermal)
+[![License](https://img.shields.io/badge/开源协议-Apache_2.0-1e1b18?style=for-the-badge)](./LICENSE)
 
-**Zero-install, browser-native 3D e-drive CAE thermal pre-screening & formally verified workbench (`v4.0`)** combining a strictly energy-conserving **7-node Rank-1 coupled Lumped Parameter Thermal Network (LPTN)**, **adaptive CFL sub-stepping transient integrator (`3,601` frames in `< 2 ms`)**, **dynamic WLTC & S2 60s peak-overload driving cycles (with custom `time-rpm-torque` CSV import)**, **Ansys Maxwell / Motor-CAD FEM loss-map CSV bilinear interpolation**, **SPM & buried V-shape IPM rotor topologies**, **direct ATF end-winding oil-spray + hollow-shaft rotor cooling**, **DE vs. NDE axial temperature skew & bearing friction analysis**, and **bilingual (`中文 / EN`) UI**.
+**不用装几十 GB 的工业仿真软件，手机或电脑点开网页就能像拆乐高一样 120° 剖开一台新能源车驱动电机。**  
+用 30 秒亲手试出一个让 90% 的人踩坑的物理真相——同时内置完整的**「工程师专业台」**供车辆/电机研发做毫秒级热初筛。
 
-[**🚀 Launch Interactive Lab**](https://kogy1d.github.io/pmsm-cooling-lab/) · [**简体中文说明**](#-中文介绍与工程说明) · [**Physics & Verification**](#-mathematical-formulation--analytical-verification)
+[**🚀 立即开始 30 秒爬坡抢救挑战**](https://kogy1d.github.io/pmsm-cooling-lab/) · [**🔧 直接进工程师专业台**](https://kogy1d.github.io/pmsm-cooling-lab/?mode=pro) · [**English Overview**](#-english-overview)
 
 <br/>
 
-![Concept Motion Overview](./docs/assets/motion-overview.gif)
+![3D Interactive Motor Cutaway Overview](./docs/assets/motion-overview.gif)
 
 </div>
 
 ---
 
-## ✨ Why This Exists: The `0.3 mm` Slot-Liner Paradox
+## 🎮 30 秒直觉测试：如果只能出一张牌救电机，你选哪张？
 
-When an electric traction motor overheats under steep-grade climb load, a common intuition is to **crank the coolant pump flow rate to maximum**.
+想象你正开着满载的电动车在盛夏爬一条长陡坡，电机内部的铜线圈已经烧到 **`215.0 ℃`**（一旦超过 **`155 ℃`** 安全红线，绝缘层就会老化烧毁）。
 
-Yet under a peak climb load, forcing external water-jacket flow up by **6.25×** (`4.0 → 25.0 L/min`) drops the end-winding hotspot by **only `2.5 °C`** (`205.6 → 203.1 °C`) while hydraulic pressure drop skyrockets. Over **60%** of the internal temperature rise is choked across a **`0.30 mm` Nomex slot liner** ($\lambda \approx 0.14\text{ W/(m}\cdot\text{K)}$)—like wearing a down jacket inside an air-conditioned room.
+网页首屏给你 **3 张抢救牌**，实时调用底层的物理守恒方程算出结果：
 
-Commercial conjugate-heat-transfer CFD / FEA suites require tens of gigabytes and hours of meshing, whereas static textbook slides cannot build spatial or parametric intuition. **PMSM Water-Jacket Cooling Lab** bridges that gap directly in the browser:
+| 你出的牌 | 真实物理算出来的结果 | 为什么会这样？（大白话版） |
+| :--- | :---: | :--- |
+| **🌊 卡牌 A：把外部水泵开到最大**<br>（水流猛增 6 倍：`4 → 25 L/min`） | `215.0 → 203.1 ℃`<br>**只降了 `11.9 ℃`，仍超红线 48℃ 烧毁 ❌** | **就像穿着厚羽绒服吹空调！** 铜线圈外面裹着一层仅 `0.3 毫米` 厚的绝缘纸，它死死堵住了 60% 以上的热量。里面热不出来，外面水流再猛也是白费电。 |
+| **🧪 卡牌 B：给线圈缝隙灌导热胶**<br>（水泵一档都不调大，仍为 `4 L/min`） | `215.0 → 137.0 ℃`<br>**狂降 `78.0 ℃`，安全通关 ✅** | **相当于脱掉了羽绒服！** 把线圈和铁芯缝隙里隔热的空气排空、换成导热胶，热量自己就顺畅流向了外壳水道。 |
+| **💦 卡牌 C：换车规扁线 + 直接滋冷油**<br>（800V 新能源车主流方案） | `215.0 → ~118 ℃`<br>**狂降 `97 ℃`，降维通关 ✅** | **彻底甩开中间商！** 既然绝缘纸挡路，特斯拉 / 比亚迪 / 华为等主流电驱干脆把绝缘冷却油直接喷到两侧裸露的铜线头上。 |
 
-- **University & Engineering Education**: Predict-Observe-Explain (POE) interactive micro-labs, dual-ledger variable isolation (separating true conduction cooling `−76.8 K` from insulation thermal-class shift `+25.0 K`), and one-click structured lab reports.
-- **Early-Stage E-Drive & FSAE / eVTOL Pre-Screening**: Sweep 48 winding, potting, channel, and pump combinations in `~30 ms`, map 24-point continuous **S1 torque/power envelopes**, and evaluate coolant-loss limp-home survival time before committing to full 3D CFD.
+> 💡 **生活中到处都是同一个物理陷阱**：手机戴着厚硅胶壳打游戏配半导体散热背夹、游戏本 CPU 硅脂干裂却把风扇转速拉满——**只要内部“接触导热”卡了脖子，外部风冷/水冷开得再猛都没用。**
 
 ---
 
-## 🖼️ Workbench Gallery
+## 👥 一套网页，两种打开方式
 
-| **120° Axial Cutaway & Full Workbench** | **POE Micro-Lab & `0.3 mm` Throat Locator** |
+顶栏自带 **`🎮 30秒闯关体验` / `🔧 工程师专业台`** 一键切换，各取所需、互不打扰：
+
+### 1. 给好奇路人、数码/汽车爱好者、课堂演示（默认 `🎮 闯关模式`）
+- **零术语门槛**：没有满屏公式和缩写，点卡牌直接看温度计暴跌与大白话原理解密。
+- **三维透视拆解**：鼠标拖动旋转，一键切换 **整机透视 / 中段横剖 / 120° 轴向半剖 / 爆炸拆解图**，还能单独拎出**发卡扁铜线皇冠、螺旋水路、内置 V 型磁钢转子、双端喷油环**细看内部机械结构。
+
+### 2. 给电驱工程师、FSAE 大学生方程式车队、《电机学 / 传热学》教学（`🔧 工程师专业台`）
+切到专业台（或直接访问 [`?mode=pro`](https://kogy1d.github.io/pmsm-cooling-lab/?mode=pro)），解锁完整的一阶工程 CAE 初筛工具箱：
+- **四大车规/航空机型库**：一键加载 `15 kW 教学基准`、`150 kW 乘用车 800V 扁线主驱`、`45 kW FSAE 高转赛车电机`、`95 kW eVTOL 飞行汽车电机`。
+- **动态路谱与 Ansys Maxwell 电磁损耗表直连**：内置 `WLTC 1800s 综合路谱`、`60s 陡坡 2.35× 峰值冲刺`，支持直接拖入实车 `时间-转速-转矩` CSV 以及 Maxwell / Motor-CAD 导出的 `转速×转矩→分项损耗` CSV 数据表。
+- **4.3 毫秒全链路极速反推**：`0.67 ms` 扫完 48 种“线型×灌封×流道×水泵”组合推荐 Top-3 方案、`0.66 ms` 绘出 24 工况点 S1 持续外特性曲线、评估断水跛行生存时间、台架双温点反演标定热阻，并一键导出带 UTF-8 BOM 的 Excel / MATLAB 热平衡报表。
+
+---
+
+## 🖼️ 界面实拍
+
+| **120° 轴向半剖与三维总成拆解** | **0.3 mm 绝缘纸“咽喉”定位与双账本拆解** |
 | :---: | :---: |
 | ![Hero Axial Cutaway](./docs/assets/hero-axial-cutaway.png) | ![POE Dual Ledger](./docs/assets/poe-slot-liner-ledger.png) |
-| **Automotive Double-Layer Hairpin Crown** | **Top-3 Auto-Optimizer & 7-Node Power Closure** |
+| **车规双层发卡扁线（Hairpin）皇冠** | **48 方案自动寻优与 7 节点功率闭合网** |
 | ![Hairpin Crown](./docs/assets/hairpin-crown-isolation.png) | ![7-Node Thermal Net](./docs/assets/auto-opt-7node-network.png) |
 
-<div align="center">
-  <img src="./docs/assets/analytical-validation-modal.png" width="84%" alt="5 Live-Recomputed Analytical Benchmarks" />
-  <br/>
-  <sub><i>Every session invokes the Web Worker solver live to recompute 5 analytical heat-transfer & hydraulic benchmarks.</i></sub>
-</div>
+---
+
+<details>
+<summary><b>🔬 展开查看硬核工程内核：物理方程、127× 极速架构、形式化验证与适用边界（点击展开）</b></summary>
+
+<br/>
+
+### 1. 物理与数值内核
+1. **7 节点严格能量守恒集总参数热网络（LPTN）**：覆盖绕组、定子齿、定子轭、转子铁芯、永磁体、机壳、水套内壁 7 个节点，稳态与 `0.5 s` 步长瞬态（含刚性微电机**自适应 CFL 离散极值子步长**）能量闭合相对残差 `< 1e-12`。
+2. **精确对数平均温差（$\varepsilon\text{-NTU}$）与多支路单位分解分流**：采用 $K_k = -\phi_k \dot{m}c_p \operatorname{expm1}(-UA_k / (\phi_k \dot{m}c_p))$ 且 $\phi_{\text{jacket}} + \phi_{\text{spray}} + \phi_{\text{shaft}} \equiv 1$，从数学上杜绝低流量下出口液温高于固体最高温的第二定律违背。
+3. **精确秩-1 热电磁耦合降维（Rank-1 1D Newton）**：将 7 维非线性温度反馈（铜阻正温漂、扁线高频涡流负温漂、永磁体恒转矩退磁补流 $1/B_r(T)$）无近似代数降维为一维标量牛顿迭代，叠加 `Float64Array` 连续内存惰性帧视图与单槽三维旋转克隆缓存，全工作台 8 大计算+建模负载总耗时仅 **`4.30 ms`**（较重构前提速 **`127×`**，扁线三维网格提速 **`6,900×`**）。
+4. **322 项自动化单测与随机属性测试（PBT）**：`36` 组 Vitest 测试套件（含针对 15 类历史物理/数值边缘缺陷的 `2,100+` 次确定性随机种子试验）与在线实时复算的 5 项传热/流体力学解析基准（NTU、能量闭合、Gnielinski 湍流换热、Darcy–Weisbach 压降、15 kW 牵引电机文献基准）。
+
+### 2. 诚实的工程适用边界
+本工具定位为**直观物理科普 / 高校教学实验**与**电驱研发早期多方案快速初筛**（几毫秒内从几十种水泵、流道与灌封组合中筛出 2–3 个方向），不能替代工程定型阶段的三维瞬态电磁有限元（Maxwell）与三维流固共轭传热 CFD（Fluent）对局部死水区、核态沸腾及过盈热应力的终审校核。
+
+</details>
 
 ---
 
-## 🔬 Mathematical Formulation & Analytical Verification
+## 🛠️ 本地运行（Local Setup）
 
-1. **7-Node Energy-Conserving LPTN**: Models winding, stator tooth, stator yoke, rotor core, permanent magnet, jacket wall, and housing nodes in both independent steady-state matrix inversion and `0.5 s`-step transient integration (`0–1800 s`), achieving machine-precision power closure ($\left|\Delta E\right| < 10^{-12}\text{ W}$).
-2. **Differential Log-Mean Coolant Admittance**: Eliminates second-law violations at low flow rates via exact streamwise exponential integration:
-   $$K_{\text{coolant}} = -G \cdot \operatorname{expm1}\!\left(-\frac{UA}{G}\right), \quad G = \dot{m} c_p$$
-3. **Multi-Physics Fixed-Point Coupling**: Iteratively couples copper resistivity drift $\alpha_{\text{Cu}}(T)$, Hairpin high-frequency AC eddy-current scaling, constant-torque permanent-magnet demagnetization current compensation $1/B_r(T)$, temperature-dependent water / 50% ethylene-glycol properties, Gnielinski turbulent Nusselt correlations, Darcy–Weisbach + bend loss hydraulics, and `40 / 80 / 150 W` pump $P\text{–}Q$ curve bisection.
-4. **319 Automated Unit, Geometry & Property-Based Tests (`2,100+` Randomized Trials)**: `35` Vitest suites formally verify 8 physical/numerical invariants (Clausius partition-of-unity multi-sink bound, adaptive-CFL Discrete Maximum Principle positivity, steady–transient S1/S2 overload monotonicity, Faraday standstill zero-loss roll-off, Rank-1 coupled uniqueness, hydraulic monotonicity, 3D parametric bounds, and deterministic `?cfg=` serialization).
-
----
-
-## 🇨🇳 中文介绍与工程说明
-
-**PMSM 水套冷却交互实验室** 是一款纯前端、零后端、免登录的永磁同步电机（PMSM）水冷热管理三维数字孪生与一阶工程初筛工作台。打开浏览器即可在 1 秒内剖开三维电机，亲手验证「外部水冷对流」与「内部 `0.3 mm` 槽绝缘导热」谁才是真正的散热咽喉。
-
-### 核心能力一览（v4.0 百倍极速与形式化验证内核版）
-- **127×–6,800× 全链路极速内核与过半代码精简（全工作台 8 大负载总耗时 `546.2 ms → 4.3 ms`）**：基于热电耦合精确秩-1 标量降维（`Rank-1 1D Newton`）、单块连续内存惰性帧视图（`Float64Array Slab`）、自适应 CFL 离散极值子步长、阻尼二维牛顿热阻反演与单槽旋转克隆三维网格缓存，在删减超 `52%` 源码冗余（`src/` 由 `26,089` 行精简至 `12,454` 行）的同时实现 `24 点 S1 外特性 223.9 → 0.66 ms`（`340×`）、`台架反演标定 49.0 → 0.053 ms`（`925×`）、`三维发卡扁线皇冠建模 146.3 → 0.021 ms`（`6,900×`），并固化 `15` 组覆盖全历史缺陷的 `2,100+` 次随机属性测试。
-- **动态路谱循环与 S2 短时峰值过载校核（`< 20 ms` 秒算 1800 s 变工况）**：内置 `WLTC 城市—高速综合路谱`、`S2 60s 陡坡峰值冲刺（2.35× 过载）`，并支持一键上传实车采集的 `time_s, speed_rpm, torque_nm` CSV 动态路谱；实时定位全程最高温尖峰时刻、最小绝缘/退磁余量与一键跳帧回放。
-- **打通 Ansys Maxwell / Motor-CAD 电磁损耗表导入**：支持直接上传 4–7 列 `转速 × 转矩 → 分项电磁损耗` CSV 数据表（自动识别结构化双线性插值网格或散点云），将网页升级为专业电磁有限元软件的免安装三维热分析后处理器。
-- **前后端轴向偏温（DE vs. NDE）、轴承摩擦生热与空心转轴内冷**：量化进出液沿程温升、高速轴承摩擦损耗与扁线焊接端不对称导致的驱动端（DE）/非驱动端（NDE）局部偏温（三维绕组两端同步呈现非对称热色标），并支持开启空心转轴油冷直抽高速转子与磁钢热量。
-- **SPM 表贴式 vs. 车规 IPM 内置 V 型永磁双转子磁路**：三维横剖/半剖与转子独显实时呈现 8 极 16 块斜置 V 型磁钢、隔磁空气槽与极靴磁桥几何，物理内核同步耦合极靴谐波屏蔽对永磁体涡流损耗（`-62%`）、磁桥附加铁耗与埋入式双面导热热阻的真实影响。
-- **跨代冷却架构（机壳水套 / 端部喷油直冷 / 油水复合直冷）+ 车规 ATF 导热油物性库**：内置 `DEXRON-VI` 电驱导热润滑油 `5–95 ℃` 变物性表，三维场景同步渲染双端 CNC 喷油环路与油雾射流，7 节点热流网动态绘制「绕过 `0.3 mm` 槽绝缘直通冷却液」的旁路热流分支。
-- **四大工业原型机基准库 & CSV 节点热平衡数据单导出**：一键切换 `15 kW 基准样机`、`150 kW 乘用车 800V 扁线主驱`、`45 kW FSAE 方程式高转电机`、`95 kW eVTOL 航空推进电机`，支持一键导出带 UTF-8 BOM 的 CSV 热平衡与流阻数据表（直通 Excel / MATLAB），并支持顶栏 `中文 / EN` 双语界面切换。
-- **7 节点严格能量守恒热网络 + 水泵 $P\text{–}Q$ 联立**：涵盖绕组、定子齿、定子轭、转子铁芯、永磁体、水套壁、机壳 7 个节点，支持独立稳态与 `0–1800 s` 瞬态回放（稳态/瞬态功率闭合残差 `< 1e-12 W`），耦合铜阻温漂、发卡扁线交流涡流、永磁体退磁补流及 `40 / 80 / 150 W` 电子泵工作点二分求解。
-- **参数化三维电机与五大总成独立拆解**：支持 `整机透视 / z≤0 中段实心横剖 / 120° 轴向半剖` 以及 `全部总成 / 仅看绕组 / 仅看水套水路 / 仅看定子铁芯 / 仅看转子总成`，内置双层圆线叠绕与车规双层反向斜交发卡扁线（Hairpin）皇冠几何。
-- **「先预测、后验证」探究实验与双账本控制变量拆解**：严格分离环氧真空灌封带来的「纯导热真实降温（`−76.8 K`）」与「绝缘耐温红线上移（`+25.0 K`）」两笔独立收益，点击瓶颈色条可一键三维横剖定位定子槽绝缘层。
-- **工程反向初筛工具箱**：`~30 ms` 遍历 48 种工艺组合自动推荐 Top-3 方案、24 工况点 S1 持续转矩/功率双轴外特性包络、断水跛行生存时间、过冷沸腾裕度、`3σ` 制造公差敏感度与台架双温点反演标定。
-- **现场复算的 5 项解析基准验证表**：每次打开实时调用求解内核现场复算 NTU 对数平均温差、全系统能量闭合、Gnielinski 湍流换热、Darcy–Weisbach 沿程流阻与 15 kW 车用牵引电机文献量级基准。
-
-### 诚实的工程适用边界（Scope & Limitations）
-本项目定位为 **高校《电机学》《传热学》《新能源汽车电驱动》直观教学实验** 与 **电驱研发早期 / 大学生方程式（FSAE）车队方案快速初筛**（将数十种水泵、流道与灌封组合快速收敛至 2–3 个候选方案）。一阶集总参数网络不能替代工程定型阶段的三维瞬态电磁有限元（如 Maxwell）与三维流固共轭传热 CFD（如 Fluent）对周向死水区、局部核态沸腾、过盈配合热应力及局部非均匀热点的精细校核。
-
----
-
-## 🛠️ Quick Start / 本地运行与测试
-
-Requires **Node.js >= 20** (Node.js 24 LTS recommended).
+环境要求：**Node.js >= 20**（纯前端静态工程，无任何后端或数据库依赖）。
 
 ```bash
-# Install dependencies
 npm ci
-
-# Start local dev server
-npm run dev
-
-# Run all 35 test suites (319 unit, geometry & property-based tests)
-npm test
-
-# Typecheck, baseline physics audit & production build
-npm run lint
-npm run typecheck
-npm run baseline
-npm run build
+npm run dev      # 启动本地开发服务器
+npm test         # 运行全部 36 组测试套件（322 项物理守恒、几何与随机属性测试）
+npm run build    # 生成静态生产包 dist/
 ```
 
 ---
+
+## 🌍 English Overview
+
+**EV Motor Overheat Lab (`pmsm-cooling-lab`)** is a zero-install, browser-native 3D interactive physics & e-drive thermal workbench (switchable to full English UI via the top-right **`EN / 中文`** toggle):
+
+- **🎮 30-Second Interactive Rescue Mode (Default)**: Experience the counter-intuitive **"0.3 mm Slot-Liner Paradox"** first-hand—discover why cranking an EV's water pump **6×** (`4 → 25 L/min`) cools an overheating `215.0 °C` climb motor by **only `11.9 °C`** (still burning at `203.1 °C`), whereas unblocking internal slot conduction (epoxy potting) or spraying ATF oil directly onto bare Hairpin copper ends drops **`78–97 °C`** instantly.
+- **🔧 Full Engineer CAE Workbench (`?mode=pro`)**: Switch with one click to unlock SPM vs. buried V-shape IPM rotors, water-jacket / ATF oil-spray / hollow-shaft cooling, WLTC & S2 duty-cycle CSV import, Ansys Maxwell / Motor-CAD FEM loss-map bilinear interpolation, 48-scheme auto-optimization, 24-point S1 torque/power envelopes, and Excel-ready CSV thermal balance export—powered by a formally verified **`4.3 ms`** (`127×` faster) Rank-1 coupled 7-node LPTN kernel with **`322`** automated tests.
 
 ## 📄 License
 

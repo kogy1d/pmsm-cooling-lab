@@ -32,6 +32,7 @@ import {
   type MotorGeometry,
   type MotorPartId
 } from "./viewer/geometry"; import ParameterPanel from "./ui/ParameterPanel"; import ResultsPanel from "./ui/ResultsPanel"; import PoeLab from "./ui/PoeLab";
+import RescueChallenge, { buildRescueConfig, computeRescueScenarios, type RescueCardId } from "./ui/RescueChallenge";
 import MobileExperimentBar from "./ui/MobileExperimentBar";
 import ValidationModal from "./ui/ValidationModal";
 import { buildPoeReportLines, type PoePrediction } from "./ui/poe";
@@ -97,25 +98,30 @@ function BrandMark() {
 }
 export default function App() {
   const [initialState] = useState(() => { try { return parseShareUrl(window.location.href); } catch { return undefined; } });
-  const [geometryDraft, setGeometryDraft] = useState<MotorGeometry>(() => ({
-    ...(initialState?.geometry ?? DEFAULT_GEOMETRY)
-  }));
-  const [geometry, setGeometry] = useState<MotorGeometry>(() => ({
-    ...(initialState?.geometry ?? DEFAULT_GEOMETRY)
-  })); const [electricalDraft, setElectricalDraft] = useState<ElectricalConfig>(() => ({ ...(initialState?.electrical ?? DEFAULT_ELECTRICAL) }));
-  const [electrical, setElectrical] = useState<ElectricalConfig>(() => ({
-    ...(initialState?.electrical ?? DEFAULT_ELECTRICAL)
-  })); const [boundaryDraft, setBoundaryDraft] = useState<BoundaryConditions>(() => ({ ...(initialState?.boundaries ?? DEFAULT_BOUNDARIES) }));
-  const [boundaries, setBoundaries] = useState<BoundaryConditions>(() => ({
-    ...(initialState?.boundaries ?? DEFAULT_BOUNDARIES)
-  })); const [engineeringDraft, setEngineeringDraft] = useState<EngineeringConfig>(() => cloneEngineering(initialState?.engineeringB));
-  const [engineering, setEngineering] = useState<EngineeringConfig>(() => cloneEngineering(initialState?.engineeringB)); const engineeringRef = useRef(engineering);
+  const [experienceMode, setExperienceMode] = useState<"arcade" | "pro">(() => {
+    const params = new URLSearchParams(window.location.search);
+    return initialState || params.get("mode") === "pro" ? "pro" : "arcade";
+  });
+  const [rescueCard, setRescueCard] = useState<RescueCardId>("crisis");
+  const startInArcade = !initialState && new URLSearchParams(window.location.search).get("mode") !== "pro";
+  const initElec = initialState?.electrical ?? (startInArcade ? STORY_PRESETS.heat.electrical : DEFAULT_ELECTRICAL);
+  const initBound = initialState?.boundaries ?? (startInArcade ? STORY_PRESETS.heat.boundaries : DEFAULT_BOUNDARIES);
+  const initEng = initialState?.engineeringB ?? (startInArcade ? STORY_PRESETS.heat.engineering : DEFAULT_ENGINEERING_CONFIG);
+  const [geometryDraft, setGeometryDraft] = useState<MotorGeometry>(() => ({ ...(initialState?.geometry ?? DEFAULT_GEOMETRY) }));
+  const [geometry, setGeometry] = useState<MotorGeometry>(() => ({ ...(initialState?.geometry ?? DEFAULT_GEOMETRY) }));
+  const [electricalDraft, setElectricalDraft] = useState<ElectricalConfig>(() => ({ ...initElec }));
+  const [electrical, setElectrical] = useState<ElectricalConfig>(() => ({ ...initElec }));
+  const [boundaryDraft, setBoundaryDraft] = useState<BoundaryConditions>(() => ({ ...initBound }));
+  const [boundaries, setBoundaries] = useState<BoundaryConditions>(() => ({ ...initBound }));
+  const [engineeringDraft, setEngineeringDraft] = useState<EngineeringConfig>(() => cloneEngineering(initEng));
+  const [engineering, setEngineering] = useState<EngineeringConfig>(() => cloneEngineering(initEng)); const engineeringRef = useRef(engineering);
   engineeringRef.current = engineering; const [engineeringA, setEngineeringA] = useState<EngineeringConfig>(() => cloneEngineering(initialState?.engineeringA));
   const [engineeringMessage, setEngineeringMessage] = useState<string>();
   const [experimentMode, setExperimentMode] = useState<ExperimentMode>(initialState?.experimentMode ?? "single");
   const [abMode, setAbMode] = useState<AbMode>(() => JSON.stringify(initialState?.engineeringA) !== JSON.stringify(initialState?.engineeringB) ? "engineering" : "flow");
   const [resultMode, setResultMode] = useState<ResultMode>(initialState?.resultMode ?? "steady");
-  const [resultView, setResultView] = useState<"guide" | "engineering">("guide"); const [colorMaxC, setColorMaxC] = useState<125 | 180>(initialState?.colorMaxC ?? 125);
+  const [resultView, setResultView] = useState<"guide" | "engineering">("guide");
+  const [colorMaxC, setColorMaxC] = useState<125 | 180>(initialState?.colorMaxC ?? (startInArcade ? 180 : 125));
   const [activeCase, setActiveCase] = useState<"A" | "B">("B"); const restoredInitialFlow = initialState ? restoreSingleFlow(initialState) : { flowLMin: 4, flowDraft: "4.0" };
   const [flowLMin, setFlowLMin] = useState(restoredInitialFlow.flowLMin); const [flowDraft, setFlowDraft] = useState(restoredInitialFlow.flowDraft);
   const [flowError, setFlowError] = useState<string>(); const [flowA, setFlowA] = useState(initialState?.flowA ?? 2);
@@ -132,6 +138,7 @@ export default function App() {
   const [validationModalOpen, setValidationModalOpen] = useState(false); const [poePrediction, setPoePrediction] = useState<PoePrediction>();
   const [lockFClassLimit, setLockFClassLimit] = useState(false); const [lang, setLang] = useState<"zh" | "en">("zh");
   const [activeIndustrialPreset, setActiveIndustrialPreset] = useState<IndustrialPresetId>("teaching_15kw"); const importInputRef = useRef<HTMLInputElement>(null);
+  const rescueOutcomes = useMemo(() => computeRescueScenarios(), []);
   const poeFlowSnapshots = useMemo(() => {
     const shared = {
       geometry: DEFAULT_GEOMETRY,
@@ -578,9 +585,21 @@ export default function App() {
       ? `${activeCaseId === "single" ? "单工况" : activeCaseId} · ${activeFlow.toFixed(1)} L/min · 正在计算`
       : `${activeCaseId === "single" ? "单工况" : activeCaseId} · ${activeFlow.toFixed(1)} L/min · ${resultMode === "steady" ? "独立稳态" : formatSimulationTime(frameIndex)}`
     : undefined;
+  const selectRescueCard = (card: RescueCardId) => {
+    setTourRunning(false); setRescueCard(card);
+    const spec = buildRescueConfig(card); const heat = STORY_PRESETS.heat; const nextEng = cloneEngineering(spec.engineering);
+    setGeometryDraft({ ...DEFAULT_GEOMETRY }); setGeometry({ ...DEFAULT_GEOMETRY });
+    setElectricalDraft({ ...heat.electrical }); setElectrical({ ...heat.electrical });
+    setBoundaryDraft({ ...heat.boundaries }); setBoundaries({ ...heat.boundaries });
+    setEngineeringDraft(nextEng); setEngineering(nextEng); setExperimentMode("single"); setResultMode("steady"); setResultView("guide");
+    setColorMaxC(180); setFlowLMin(spec.flowLMin); setFlowDraft(spec.flowLMin.toFixed(1)); setFlowError(undefined);
+    setSelectedPart("winding"); setLockFClassLimit(card === "potting"); setActiveStory("heat");
+    setViewerCommand((current) => ({ mode: spec.viewerMode, token: current.token + 1 }));
+    if (card === "max_flow") setBottleneckHighlightToken((v) => v + 1);
+  };
   const thermalStep = activeStory !== "heat" ? 0 : flowLMin >= 25 ? (engineering.materials.insulationId === "epoxy_potted" ? 3 : 2) : 1;
   return (
-    <div className="app-shell" data-mobile-panel={mobilePanel}>
+    <div className="app-shell" data-mobile-panel={mobilePanel} data-experience={experienceMode}>
       <header className="app-header">
         <div className="brand">
           <div className="brand-mark">
@@ -588,15 +607,30 @@ export default function App() {
           </div>
           <div>
             <span>PMSM / COOLING LAB</span>
-            <strong>{lang === "en" ? "E-Drive Thermal Workbench" : "水套与喷油冷却交互实验室"}</strong>
+            <strong>{lang === "en" ? "EV Motor Overheat Lab" : "电动车电机散热互动实验室"}</strong>
           </div>
         </div>
         <div className="header-center">
-          <span className="round-badge">
-            {lang === "en" ? "3D Parametric LPTN & Pre-Screening Workbench" : "参数化三维热网络教学与工业初筛工作台"}
-          </span>
-          <span className="header-divider" />
-          <span>{lang === "en" ? "7-Node Conservation · SPM/IPM · Jacket & Oil-Spray" : "7 节点严格守恒 · SPM/IPM 双转子 · 水套与喷油直冷"}</span>
+          <div className="mode-pill-switch" role="tablist" aria-label="体验模式切换">
+            <button
+              type="button"
+              role="tab"
+              data-testid="mode-arcade"
+              aria-selected={experienceMode === "arcade"}
+              className={experienceMode === "arcade" ? "active" : ""}
+              onClick={() => { setExperienceMode("arcade"); selectRescueCard(rescueCard); }}>
+              {lang === "en" ? "🎮 30s Rescue Game" : "🎮 30秒闯关体验"}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              data-testid="mode-pro"
+              aria-selected={experienceMode === "pro"}
+              className={experienceMode === "pro" ? "active" : ""}
+              onClick={() => setExperienceMode("pro")}>
+              {lang === "en" ? "🔧 Engineer Workbench" : "🔧 工程师专业台"}
+            </button>
+          </div>
         </div>
         <div className="header-actions">
           <button
@@ -610,14 +644,18 @@ export default function App() {
           <button className={`tour-button ${tourRunning ? "running" : ""}`} onClick={tourRunning ? () => setTourRunning(false) : startTour}>
             {tourRunning
               ? lang === "en" ? `■ Stop · ${Math.round((tourElapsed / TOUR_DURATION_S) * 100)}%` : `■ 停止导览 · ${Math.round((tourElapsed / TOUR_DURATION_S) * 100)}%`
-              : lang === "en" ? "▶ 30s Auto Tour" : "▶ 30秒自动导览"}
+              : lang === "en" ? "▶ 30s Auto Tour" : "▶ 30秒自动演示"}
           </button>
-          <button onClick={() => setValidationModalOpen(true)}>{lang === "en" ? "📐 Benchmarks" : "📐 模型验证"}</button>
-          <button onClick={() => setReportModalOpen(true)}>{lang === "en" ? "📄 Report" : "📄 实验报告"}</button>
-          <button type="button" data-testid="export-csv-button" onClick={exportCsvDatasheet}>
-            {lang === "en" ? "📊 CSV Data" : "📊 导出 CSV"}
-          </button>
-          <details className="more-tools">
+          {experienceMode === "pro" && (
+            <>
+              <button onClick={() => setValidationModalOpen(true)}>{lang === "en" ? "📐 Benchmarks" : "📐 模型验证"}</button>
+              <button onClick={() => setReportModalOpen(true)}>{lang === "en" ? "📄 Report" : "📄 实验报告"}</button>
+              <button type="button" data-testid="export-csv-button" onClick={exportCsvDatasheet}>
+                {lang === "en" ? "📊 CSV Data" : "📊 导出 CSV"}
+              </button>
+            </>
+          )}
+          <details className="more-tools" hidden={experienceMode === "arcade"}>
             <summary>⋯ 更多工具</summary>
             <div className="more-tools-menu">
               <button onClick={copyShareUrl}>复制复现链接</button>
@@ -652,6 +690,18 @@ export default function App() {
           <button onClick={() => setShareMessage(undefined)}>关闭</button>
         </div>
       )}
+      {experienceMode === "arcade" ? (
+        <RescueChallenge
+          activeCard={rescueCard}
+          outcomes={rescueOutcomes}
+          liveHotspotC={activeHotspotC}
+          lang={lang}
+          onSelectCard={selectRescueCard}
+          onHighlightThroat={inspectBottleneck}
+          onEnterProMode={() => setExperienceMode("pro")}
+        />
+      ) : (
+      <>
       <section className="intro-bar">
         <div>
           <span className="intro-kicker">
@@ -728,6 +778,9 @@ export default function App() {
           />
         )}
       </section>
+      </>
+      )}
+      {experienceMode === "pro" && (
       <nav className="mobile-tabs" aria-label="窄屏面板">
         <button className={mobilePanel === "parameters" ? "active" : ""} onClick={() => setMobilePanel("parameters")}>
           参数
@@ -742,6 +795,7 @@ export default function App() {
           曲线
         </button>
       </nav>
+      )}
       <main className="lab-grid" data-mobile-panel={mobilePanel}>
         <div className="mobile-panel parameters-panel-wrap">
           <ParameterPanel
@@ -909,6 +963,7 @@ export default function App() {
           />
         </div>
       </main>
+      {experienceMode === "pro" && (
       <div className="mobile-panel timeline-panel-wrap">
         <TimelinePanel
           experimentMode={experimentMode}
@@ -942,6 +997,7 @@ export default function App() {
           onFlowSelect={experimentMode === "single" ? changeFlowRange : changeFlowBRange}
         />
       </div>
+      )}
       <ValidationModal open={validationModalOpen} onClose={() => setValidationModalOpen(false)} />
       {reportModalOpen && (
         <div className="report-modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) setReportModalOpen(false); }}>

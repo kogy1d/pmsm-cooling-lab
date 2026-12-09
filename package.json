@@ -1,7 +1,7 @@
 {
   "name": "pmsm-cooling-lab",
-  "version": "4.0.0",
-  "description": "Interactive browser-based 3D PMSM water-jacket thermal lab with 7-node energy-conserving LPTN, parametric Hairpin stator cutaway, pump P-Q coupling, and analytical benchmarks.",
+  "version": "4.1.0",
+  "description": "电动车爬坡电机快烧了，把水泵开到最大有用吗？点开浏览器就能玩的 3D 电机散热反直觉闯关实验 + 毫秒级工业电驱 CAE 热管理工作台 (Interactive 3D EV Motor Overheat Lab & E-Drive LPTN Workbench).",
   "license": "Apache-2.0",
   "author": "kogy1d",
   "homepage": "https://kogy1d.github.io/pmsm-cooling-lab/",
