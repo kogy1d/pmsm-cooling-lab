@@ -1,25 +1,12 @@
 import { DEFAULT_ENGINEERING_CONFIG, type EngineeringConfig } from '../thermal/engineeringModel';
 import { DEFAULT_BOUNDARIES, DEFAULT_ELECTRICAL, type BoundaryConditions, type ElectricalConfig } from '../viewer/geometry';
 import type { ResultMode } from './experiment';
-
 export type StoryId = 'daily' | 'heat' | 'hairpin' | 'evtol';
 export type StoryViewerMode = 'assembled' | 'half' | 'section';
-
 export interface StoryPreset {
-  id: StoryId;
-  label: string;
-  kicker: string;
-  electrical: ElectricalConfig;
-  boundaries: BoundaryConditions;
-  engineering: EngineeringConfig;
-  flowLMin: number;
-  resultMode: ResultMode;
-  frameIndex: number;
-  colorMaxC: 125 | 180;
-  resultView: 'guide' | 'engineering';
-  viewerMode: StoryViewerMode;
+  id: StoryId; label: string; kicker: string; electrical: ElectricalConfig; boundaries: BoundaryConditions; engineering: EngineeringConfig; flowLMin: number;
+  resultMode: ResultMode; frameIndex: number; colorMaxC: 125 | 180; resultView: 'guide' | 'engineering'; viewerMode: StoryViewerMode;
 }
-
 function engineering(patch: Partial<EngineeringConfig> = {}): EngineeringConfig {
   return {
     ...DEFAULT_ENGINEERING_CONFIG,
@@ -29,7 +16,6 @@ function engineering(patch: Partial<EngineeringConfig> = {}): EngineeringConfig 
     ...patch,
   };
 }
-
 export const STORY_PRESETS: Readonly<Record<StoryId, StoryPreset>> = Object.freeze({
   daily: Object.freeze({
     id: 'daily', label: '日常高速巡航', kicker: '15 kW · 40 A · 健康绿区',
@@ -64,5 +50,4 @@ export const STORY_PRESETS: Readonly<Record<StoryId, StoryPreset>> = Object.free
     flowLMin: 4, resultMode: 'transient', frameIndex: 2580, colorMaxC: 180, resultView: 'engineering', viewerMode: 'half',
   }),
 });
-
 export const STORY_ORDER: readonly StoryId[] = ['daily', 'heat', 'hairpin', 'evtol'];

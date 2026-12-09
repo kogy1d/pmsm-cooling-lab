@@ -27,32 +27,13 @@ import {
   type ElectricalConfig,
   type MotorGeometry,
   type MotorPartId,
-} from '../viewer/geometry';
-
-type LabEngineeringConfig = EngineeringConfig & {
-  slotResistanceScale: number;
-  contactResistanceScale: number;
-};
-
+} from '../viewer/geometry'; type LabEngineeringConfig = EngineeringConfig & { slotResistanceScale: number; contactResistanceScale: number; };
 export interface LabStateV2 {
-  version: 2;
-  geometry: MotorGeometry;
-  electrical: ElectricalConfig;
-  engineeringA: LabEngineeringConfig;
-  engineeringB: LabEngineeringConfig;
-  boundaries: BoundaryConditions;
-  flowA: number;
-  flowB: number;
-  experimentMode: 'single' | 'ab';
-  resultMode: 'steady' | 'transient';
-  frameIndex: number;
-  selectedPart: MotorPartId;
-  colorMaxC: 125 | 180;
+  version: 2; geometry: MotorGeometry; electrical: ElectricalConfig; engineeringA: LabEngineeringConfig; engineeringB: LabEngineeringConfig; boundaries: BoundaryConditions;
+  flowA: number; flowB: number; experimentMode: 'single' | 'ab'; resultMode: 'steady' | 'transient'; frameIndex: number; selectedPart: MotorPartId; colorMaxC: 125 | 180;
   missionProfileId: string;
 }
-
 type JsonObject = Record<string, unknown>;
-
 const STATE_KEYS = [
   'version', 'geometry', 'electrical', 'engineeringA', 'engineeringB', 'boundaries',
   'flowA', 'flowB', 'experimentMode', 'resultMode', 'frameIndex', 'selectedPart',
@@ -61,101 +42,56 @@ const STATE_KEYS = [
 const GEOMETRY_KEYS = [
   'statorOuterDiameterMm', 'statorInnerDiameterMm', 'slotDepthMm', 'coreLengthMm',
   'poles', 'slots', 'airGapMm', 'jacketThicknessMm', 'shaftDiameterMm', 'housingThicknessMm',
-] as const;
-const ELECTRICAL_KEYS = [
-  'ratedPowerKw', 'speedRpm', 'acVoltageV', 'dcBusVoltageV', 'phaseCurrentA', 'phaseResistanceOhm',
-] as const;
+] as const; const ELECTRICAL_KEYS = ['ratedPowerKw', 'speedRpm', 'acVoltageV', 'dcBusVoltageV', 'phaseCurrentA', 'phaseResistanceOhm'] as const;
 const ENGINEERING_KEYS = [
   'materials', 'waterway', 'coolantId', 'pumpId', 'lossMode', 'manualLossesW',
   'resistanceTemperatureFeedback', 'constantTorqueDemagnetizationCompensation',
   'absolutePressureBar', 'slotResistanceScale', 'contactResistanceScale',
   'missionProfileId', 'lossModel',
-] as const;
-const OPTIONAL_ENGINEERING_KEYS = [
-  'rotorTopology',
-  'coolingArchitecture',
-  'rotorShaftOilCooling',
-  'femLossMap',
-  'customDutyCycle',
-] as const;
-const MATERIAL_KEYS = [
-  'conductorId', 'wireType', 'insulationId', 'steelId', 'magnetId', 'housingId',
-  'slotFillFactor', 'interferenceGapMm',
-] as const;
+] as const; const OPTIONAL_ENGINEERING_KEYS = ['rotorTopology', 'coolingArchitecture', 'rotorShaftOilCooling', 'femLossMap', 'customDutyCycle'] as const;
+const MATERIAL_KEYS = ['conductorId', 'wireType', 'insulationId', 'steelId', 'magnetId', 'housingId', 'slotFillFactor', 'interferenceGapMm'] as const;
 const WATERWAY_KEYS = ['topology', 'turns', 'widthRatio', 'parallelPaths'] as const;
 const MANUAL_LOSS_KEYS = ['winding', 'statorTeeth', 'statorYoke', 'rotorIron', 'magnet'] as const;
-const PART_IDS = [
-  'winding', 'statorTeeth', 'statorYoke', 'rotorIron', 'magnet', 'housing', 'jacketWall', 'coolant', 'shaft',
-] as const satisfies readonly MotorPartId[];
-
+const PART_IDS = ['winding', 'statorTeeth', 'statorYoke', 'rotorIron', 'magnet', 'housing', 'jacketWall', 'coolant', 'shaft'] as const satisfies readonly MotorPartId[];
 function exactObject(
   value: unknown,
   keys: readonly string[],
   path: string,
   optionalKeys: readonly string[] = [],
 ): JsonObject {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new TypeError(`${path}必须是对象。`);
-  }
-  const object = value as JsonObject;
-  const actualKeys = Object.keys(object);
-  const allowedKeys = [...keys, ...optionalKeys];
-  const missing = keys.filter((key) => !Object.prototype.hasOwnProperty.call(object, key));
-  const unexpected = actualKeys.filter((key) => !allowedKeys.includes(key));
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) { throw new TypeError(`${path}必须是对象。`); }
+  const object = value as JsonObject; const actualKeys = Object.keys(object); const allowedKeys = [...keys, ...optionalKeys];
+  const missing = keys.filter((key) => !Object.prototype.hasOwnProperty.call(object, key)); const unexpected = actualKeys.filter((key) => !allowedKeys.includes(key));
   if (missing.length > 0 || unexpected.length > 0) {
-    const details = [
-      missing.length > 0 ? `缺少 ${missing.join(', ')}` : '',
-      unexpected.length > 0 ? `未知字段 ${unexpected.join(', ')}` : '',
-    ].filter(Boolean).join('；');
+    const details = [missing.length > 0 ? `缺少 ${missing.join(', ')}` : '', unexpected.length > 0 ? `未知字段 ${unexpected.join(', ')}` : ''].filter(Boolean).join('；');
     throw new ThermalInputError(`${path}结构不合法：${details}。`);
   }
   return object;
 }
-
 function finiteNumber(value: unknown, path: string, min?: number, max?: number): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new ThermalInputError(`${path}必须是有限数值。`);
-  }
+  if (typeof value !== 'number' || !Number.isFinite(value)) { throw new ThermalInputError(`${path}必须是有限数值。`); }
   if ((min !== undefined && value < min) || (max !== undefined && value > max)) {
-    const range = min !== undefined && max !== undefined
-      ? `${min}–${max}`
-      : min !== undefined ? `不小于 ${min}` : `不大于 ${max}`;
+    const range = min !== undefined && max !== undefined ? `${min}–${max}` : min !== undefined ? `不小于 ${min}` : `不大于 ${max}`;
     throw new ThermalInputError(`${path}必须在${range}范围内。`);
   }
   return value;
 }
-
 function integer(value: unknown, path: string, min: number, max: number): number {
-  const number = finiteNumber(value, path, min, max);
-  if (!Number.isInteger(number)) throw new ThermalInputError(`${path}必须是整数。`);
-  return number;
+  const number = finiteNumber(value, path, min, max); if (!Number.isInteger(number)) throw new ThermalInputError(`${path}必须是整数。`); return number;
 }
-
 function oneOf<T extends string | number>(value: unknown, allowed: readonly T[], path: string): T {
-  if (!allowed.includes(value as T)) {
-    throw new ThermalInputError(`${path}必须是 ${allowed.join(' | ')} 之一。`);
-  }
+  if (!allowed.includes(value as T)) { throw new ThermalInputError(`${path}必须是 ${allowed.join(' | ')} 之一。`); }
   return value as T;
 }
-
-function boolean(value: unknown, path: string): boolean {
-  if (typeof value !== 'boolean') throw new TypeError(`${path}必须是布尔值。`);
-  return value;
-}
-
+function boolean(value: unknown, path: string): boolean { if (typeof value !== 'boolean') throw new TypeError(`${path}必须是布尔值。`); return value; }
 function nonEmptyString(value: unknown, path: string, maxLength: number): string {
   if (typeof value !== 'string') throw new TypeError(`${path}必须是字符串。`);
-  if (value.trim().length === 0 || value.length > maxLength) {
-    throw new ThermalInputError(`${path}必须是非空字符串，且长度不超过 ${maxLength}。`);
-  }
+  if (value.trim().length === 0 || value.length > maxLength) { throw new ThermalInputError(`${path}必须是非空字符串，且长度不超过 ${maxLength}。`); }
   return value;
 }
-
 function firstError(errors: Record<string, string>, path: string): void {
-  const message = Object.values(errors)[0];
-  if (message) throw new ThermalInputError(`${path}不合法：${message}`);
+  const message = Object.values(errors)[0]; if (message) throw new ThermalInputError(`${path}不合法：${message}`);
 }
-
 function normalizeGeometry(value: unknown): MotorGeometry {
   const object = exactObject(value, GEOMETRY_KEYS, 'geometry');
   const geometry: MotorGeometry = {
@@ -169,11 +105,8 @@ function normalizeGeometry(value: unknown): MotorGeometry {
     jacketThicknessMm: finiteNumber(object.jacketThicknessMm, 'geometry.jacketThicknessMm', 4, 30),
     shaftDiameterMm: finiteNumber(object.shaftDiameterMm, 'geometry.shaftDiameterMm', 0),
     housingThicknessMm: finiteNumber(object.housingThicknessMm, 'geometry.housingThicknessMm', 0),
-  };
-  firstError(validateGeometry(geometry), 'geometry');
-  return geometry;
+  }; firstError(validateGeometry(geometry), 'geometry'); return geometry;
 }
-
 function normalizeElectrical(value: unknown): ElectricalConfig {
   const object = exactObject(value, ELECTRICAL_KEYS, 'electrical');
   const electrical: ElectricalConfig = {
@@ -183,11 +116,8 @@ function normalizeElectrical(value: unknown): ElectricalConfig {
     dcBusVoltageV: finiteNumber(object.dcBusVoltageV, 'electrical.dcBusVoltageV', 0, 1200),
     phaseCurrentA: finiteNumber(object.phaseCurrentA, 'electrical.phaseCurrentA', 0, 200),
     phaseResistanceOhm: finiteNumber(object.phaseResistanceOhm, 'electrical.phaseResistanceOhm', 0),
-  };
-  firstError(validateElectrical(electrical), 'electrical');
-  return electrical;
+  }; firstError(validateElectrical(electrical), 'electrical'); return electrical;
 }
-
 function normalizeEngineering(value: unknown, path: string): LabEngineeringConfig {
   const object = exactObject(value, ENGINEERING_KEYS, path, OPTIONAL_ENGINEERING_KEYS);
   const materialsObject = exactObject(object.materials, MATERIAL_KEYS, `${path}.materials`);
@@ -214,9 +144,7 @@ function normalizeEngineering(value: unknown, path: string): LabEngineeringConfi
     turns: integer(waterwayObject.turns, `${path}.waterway.turns`, 4, 12),
     widthRatio: finiteNumber(waterwayObject.widthRatio, `${path}.waterway.widthRatio`, 0.4, 0.85),
     parallelPaths: oneOf(waterwayObject.parallelPaths, [1, 2] as const, `${path}.waterway.parallelPaths`),
-  };
-  firstError(validateWaterway(waterway), `${path}.waterway`);
-
+  }; firstError(validateWaterway(waterway), `${path}.waterway`);
   const manualLossesW = {
     winding: finiteNumber(lossesObject.winding, `${path}.manualLossesW.winding`, 0),
     statorTeeth: finiteNumber(lossesObject.statorTeeth, `${path}.manualLossesW.statorTeeth`, 0),
@@ -248,13 +176,7 @@ function normalizeEngineering(value: unknown, path: string): LabEngineeringConfi
         }
       : {}),
     ...(object.coolingArchitecture !== undefined
-      ? {
-          coolingArchitecture: oneOf(
-            object.coolingArchitecture,
-            ['water_jacket', 'oil_spray', 'hybrid_jacket_spray'] as const,
-            `${path}.coolingArchitecture`,
-          ),
-        }
+      ? { coolingArchitecture: oneOf(object.coolingArchitecture, ['water_jacket', 'oil_spray', 'hybrid_jacket_spray'] as const, `${path}.coolingArchitecture`) }
       : {}),
     ...(object.rotorShaftOilCooling !== undefined
       ? {
@@ -267,9 +189,7 @@ function normalizeEngineering(value: unknown, path: string): LabEngineeringConfi
     ...(object.femLossMap !== undefined
       ? {
           femLossMap: (() => {
-            if (!Array.isArray(object.femLossMap)) {
-              throw new TypeError(`${path}.femLossMap必须是数组。`);
-            }
+            if (!Array.isArray(object.femLossMap)) { throw new TypeError(`${path}.femLossMap必须是数组。`); }
             const points: FemLossPoint[] = object.femLossMap.map((entry, idx) => {
               const row = exactObject(
                 entry,
@@ -285,52 +205,36 @@ function normalizeEngineering(value: unknown, path: string): LabEngineeringConfi
                 rotorIronW: finiteNumber(row.rotorIronW, `${path}.rotorIronW`, 0, 500000),
                 magnetW: finiteNumber(row.magnetW, `${path}.magnetW`, 0, 500000),
               };
-            });
-            validateFemLossMap(points);
-            return points;
+            }); validateFemLossMap(points); return points;
           })(),
         }
       : {}),
     ...(object.customDutyCycle !== undefined
       ? {
           customDutyCycle: (() => {
-            if (!Array.isArray(object.customDutyCycle)) {
-              throw new TypeError(`${path}.customDutyCycle必须是数组。`);
-            }
+            if (!Array.isArray(object.customDutyCycle)) { throw new TypeError(`${path}.customDutyCycle必须是数组。`); }
             const points: DutyCyclePoint[] = object.customDutyCycle.map((entry, idx) => {
-              const row = exactObject(
-                entry,
-                ['timeS', 'speedRpm', 'torqueNm'] as const,
-                `${path}.customDutyCycle[${idx}]`,
-              );
+              const row = exactObject(entry, ['timeS', 'speedRpm', 'torqueNm'] as const, `${path}.customDutyCycle[${idx}]`);
               return {
                 timeS: finiteNumber(row.timeS, `${path}.customDutyCycle[${idx}].timeS`, 0, 1800),
                 speedRpm: finiteNumber(row.speedRpm, `${path}.customDutyCycle[${idx}].speedRpm`, 0, 100000),
                 torqueNm: finiteNumber(row.torqueNm, `${path}.customDutyCycle[${idx}].torqueNm`, 0, 50000),
               };
-            });
-            validateDutyCycle(points);
-            return points;
+            }); validateDutyCycle(points); return points;
           })(),
         }
       : {}),
   };
 }
-
 function normalizeLabState(value: unknown): LabStateV2 {
-  const object = exactObject(value, STATE_KEYS, 'state');
-  if (object.version !== 2) throw new ThermalInputError('state.version 必须为 2。');
+  const object = exactObject(value, STATE_KEYS, 'state'); if (object.version !== 2) throw new ThermalInputError('state.version 必须为 2。');
   const boundariesObject = exactObject(object.boundaries, ['inletC', 'ambientC'], 'boundaries');
   const boundaries: BoundaryConditions = {
     inletC: finiteNumber(boundariesObject.inletC, 'boundaries.inletC', 5, 85),
     ambientC: finiteNumber(boundariesObject.ambientC, 'boundaries.ambientC', -20, 60),
-  };
-  firstError(validateBoundaries(boundaries), 'boundaries');
-  const flowA = finiteNumber(object.flowA, 'flowA', 1, 25);
-  const flowB = finiteNumber(object.flowB, 'flowB', 1, 25);
-  const flowError = validateFlow(flowA) ?? validateFlow(flowB);
+  }; firstError(validateBoundaries(boundaries), 'boundaries'); const flowA = finiteNumber(object.flowA, 'flowA', 1, 25);
+  const flowB = finiteNumber(object.flowB, 'flowB', 1, 25); const flowError = validateFlow(flowA) ?? validateFlow(flowB);
   if (flowError) throw new ThermalInputError(flowError);
-
   return {
     version: 2,
     geometry: normalizeGeometry(object.geometry),
@@ -348,62 +252,27 @@ function normalizeLabState(value: unknown): LabStateV2 {
     missionProfileId: nonEmptyString(object.missionProfileId, 'missionProfileId', 80),
   };
 }
-
-/** Stable, compact v2 JSON with a fixed schema and property order. */
-export function serializeLabState(state: LabStateV2): string {
-  return JSON.stringify(normalizeLabState(state));
-}
-
+export function serializeLabState(state: LabStateV2): string { return JSON.stringify(normalizeLabState(state)); }
 export function parseLabState(json: string): LabStateV2 {
-  if (typeof json !== 'string') throw new TypeError('json 必须是字符串。');
-  let value: unknown;
-  try {
-    value = JSON.parse(json);
-  } catch {
-    throw new ThermalInputError('分享配置不是合法 JSON。');
-  }
+  if (typeof json !== 'string') throw new TypeError('json 必须是字符串。'); let value: unknown;
+  try { value = JSON.parse(json); } catch { throw new ThermalInputError('分享配置不是合法 JSON。'); }
   return normalizeLabState(value);
 }
-
 export function buildShareUrl(state: LabStateV2, baseUrl = 'http://localhost:4173/'): string {
-  const url = new URL(baseUrl);
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new TypeError('分享链接必须使用 http 或 https 协议。');
-  }
-  url.search = `?cfg=${encodeURIComponent(serializeLabState(state))}&v=2`;
-  return url.toString();
+  const url = new URL(baseUrl); if (url.protocol !== 'http:' && url.protocol !== 'https:') { throw new TypeError('分享链接必须使用 http 或 https 协议。'); }
+  url.search = `?cfg=${encodeURIComponent(serializeLabState(state))}&v=2`; return url.toString();
 }
-
 export function parseShareUrl(url: string): LabStateV2 | undefined {
-  if (typeof url !== 'string') throw new TypeError('url 必须是字符串。');
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return undefined;
-  }
-  const configurations = parsed.searchParams.getAll('cfg');
-  if (configurations.length === 0) return undefined;
-  if (configurations.length !== 1) throw new ThermalInputError('分享链接只能包含一个 cfg 参数。');
-  const versions = parsed.searchParams.getAll('v');
-  if (versions.length > 1 || (versions.length === 1 && versions[0] !== '2')) {
-    throw new ThermalInputError('分享链接版本必须为 v=2。');
-  }
+  if (typeof url !== 'string') throw new TypeError('url 必须是字符串。'); let parsed: URL; try { parsed = new URL(url); } catch { return undefined; }
+  const configurations = parsed.searchParams.getAll('cfg'); if (configurations.length === 0) return undefined;
+  if (configurations.length !== 1) throw new ThermalInputError('分享链接只能包含一个 cfg 参数。'); const versions = parsed.searchParams.getAll('v');
+  if (versions.length > 1 || (versions.length === 1 && versions[0] !== '2')) { throw new ThermalInputError('分享链接版本必须为 v=2。'); }
   return parseLabState(configurations[0]);
 }
-
-export interface MarkdownReportInput {
-  title: string;
-  state: LabStateV2;
-  summaryLines: string[];
-}
-
-/** Produce a deterministic handoff report without claiming production sign-off. */
+export interface MarkdownReportInput { title: string; state: LabStateV2; summaryLines: string[]; }
 export function generateMarkdownReport(input: MarkdownReportInput): string {
-  if (typeof input !== 'object' || input === null) throw new TypeError('报告输入必须是对象。');
-  const title = nonEmptyString(input.title, 'title', 200);
-  const state = normalizeLabState(input.state);
-  if (!Array.isArray(input.summaryLines)) throw new TypeError('summaryLines 必须是数组。');
+  if (typeof input !== 'object' || input === null) throw new TypeError('报告输入必须是对象。'); const title = nonEmptyString(input.title, 'title', 200);
+  const state = normalizeLabState(input.state); if (!Array.isArray(input.summaryLines)) throw new TypeError('summaryLines 必须是数组。');
   const summaryLines = input.summaryLines.map((line, index) => nonEmptyString(line, `summaryLines[${index}]`, 2000));
   const modeLabel = state.experimentMode === 'single' ? '单工况' : 'A/B 对比';
   const resultLabel = state.resultMode === 'steady' ? '独立稳态' : `瞬态帧 ${state.frameIndex}（${(state.frameIndex * 0.5).toFixed(1)} s）`;
@@ -423,7 +292,6 @@ export function generateMarkdownReport(input: MarkdownReportInput): string {
     `槽绝缘热阻倍率 ${config.slotResistanceScale}`,
     `轭-水套接触热阻倍率 ${config.contactResistanceScale}`,
   ].join('；');
-
   return [
     `# ${title}`,
     '',

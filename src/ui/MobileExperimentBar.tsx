@@ -1,19 +1,9 @@
 import type { ExperimentMode, ThermalSnapshot } from "./experiment";
 import type { CaseId } from "./experiment";
-
 interface MobileExperimentBarProps {
-  snapshot?: ThermalSnapshot;
-  hotspotC?: number;
-  experimentMode: ExperimentMode;
-  activeCase: CaseId;
-  flowA: number;
-  flowB: number;
-  activeFlow: number;
-  onExperimentModeChange: (mode: ExperimentMode) => void;
-  onActiveCase: (caseId: CaseId) => void;
-  onFlowChange: (flowLMin: number) => void;
+  snapshot?: ThermalSnapshot; hotspotC?: number; experimentMode: ExperimentMode; activeCase: CaseId; flowA: number; flowB: number; activeFlow: number;
+  onExperimentModeChange: (mode: ExperimentMode) => void; onActiveCase: (caseId: CaseId) => void; onFlowChange: (flowLMin: number) => void;
 }
-
 export default function MobileExperimentBar({
   snapshot,
   hotspotC,
@@ -24,7 +14,7 @@ export default function MobileExperimentBar({
   activeFlow,
   onExperimentModeChange,
   onActiveCase,
-  onFlowChange,
+  onFlowChange
 }: MobileExperimentBarProps) {
   const compare = experimentMode === "ab";
   return (
@@ -36,11 +26,7 @@ export default function MobileExperimentBar({
         </span>
         <span>
           出水 (ΔT)
-          <b>
-            {snapshot
-              ? `${snapshot.outletC.toFixed(1)} ℃ (${snapshot.deltaTK.toFixed(1)} K)`
-              : "—"}
-          </b>
+          <b>{snapshot ? `${snapshot.outletC.toFixed(1)} ℃ (${snapshot.deltaTK.toFixed(1)} K)` : "—"}</b>
         </span>
         <span>
           带走功率
@@ -49,31 +35,19 @@ export default function MobileExperimentBar({
       </div>
       <div className="mobile-experiment-controls">
         <div className="mobile-case-toggle" aria-label="实验模式">
-          <button
-            className={!compare ? "active" : ""}
-            onClick={() => onExperimentModeChange("single")}
-          >
+          <button className={!compare ? "active" : ""} onClick={() => onExperimentModeChange("single")}>
             单工况
           </button>
-          <button
-            className={compare ? "active" : ""}
-            onClick={() => onExperimentModeChange("ab")}
-          >
+          <button className={compare ? "active" : ""} onClick={() => onExperimentModeChange("ab")}>
             A·B 对比
           </button>
         </div>
         {compare && (
           <div className="mobile-case-toggle" aria-label="A/B 当前组">
-            <button
-              className={activeCase === "A" ? "active" : ""}
-              onClick={() => onActiveCase("A")}
-            >
+            <button className={activeCase === "A" ? "active" : ""} onClick={() => onActiveCase("A")}>
               A · {flowA.toFixed(1)}
             </button>
-            <button
-              className={activeCase === "B" ? "active" : ""}
-              onClick={() => onActiveCase("B")}
-            >
+            <button className={activeCase === "B" ? "active" : ""} onClick={() => onActiveCase("B")}>
               B · {flowB.toFixed(1)}
             </button>
           </div>

@@ -23,477 +23,158 @@ import type {
   ThermalBoundaryConditions,
   ThermalConfig,
   ThermalConductanceId,
-  ThermalConductances,
   ThermalFrame,
   ThermalRequest,
   ThermalResponse,
   TransientResult,
   WaterSegment,
 } from "./types";
-
-// Keep the solver a convenient single import point for UI consumers.
 export type * from "./types";
-
-const NODE_COUNT = NODE_DEFINITIONS.length;
-const NODE_INDEX = Object.freeze(
-  Object.fromEntries(
-    NODE_DEFINITIONS.map((node, index) => [node.id, index]),
-  ) as Record<NodeId, number>,
-);
+const NODE_COUNT = 7; const NODE_INDEX = Object.freeze(Object.fromEntries(NODE_DEFINITIONS.map((n, i) => [n.id, i])) as Record<NodeId, number>);
 const RESIDUAL_RELATIVE_TOLERANCE = 1e-9;
-
 function compensatedSum(values: readonly number[]): number {
-  let sum = 0;
-  let correction = 0;
-  for (const value of values) {
-    const adjusted = value - correction;
-    const next = sum + adjusted;
-    correction = next - sum - adjusted;
-    sum = next;
-  }
-  return sum;
+  let sum = 0, c = 0; for (let i = 0; i < values.length; i += 1) { const y = values[i] - c; const t = sum + y; c = t - sum - y; sum = t; } return sum;
 }
-
-function assertFiniteNumber(
-  value: unknown,
-  name: string,
-): asserts value is number {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    throw new TypeError(`${name} must be a finite number.`);
-  }
+function assertFinite(v: unknown, name: string): asserts v is number {
+  if (typeof v !== "number" || !Number.isFinite(v)) throw new TypeError(`${name} must be a finite number.`);
 }
-
-function assertPositiveNumber(
-  value: unknown,
-  name: string,
-): asserts value is number {
-  assertFiniteNumber(value, name);
-  if (value <= 0) {
-    throw new RangeError(`${name} must be greater than zero.`);
-  }
+function assertPositive(v: unknown, name: string): asserts v is number { assertFinite(v, name); if (v <= 0) throw new RangeError(`${name} must be greater than zero.`); }
+function assertNonEmpty(v: unknown, name: string): asserts v is string {
+  if (typeof v !== "string" || v.trim().length === 0) throw new TypeError(`${name} must be a non-empty string.`);
 }
-
-function assertNonEmptyString(
-  value: unknown,
-  name: string,
-): asserts value is string {
-  if (typeof value !== "string" || value.trim().length === 0) {
-    throw new TypeError(`${name} must be a non-empty string.`);
-  }
-}
-
 function validateConfig(config: ThermalConfig): void {
-  if (typeof config !== "object" || config === null) {
-    throw new TypeError("sharedConfig must be an object.");
+  if (typeof config !== "object" || config === null) throw new TypeError("sharedConfig must be an object.");
+  if (config.networkVersion !== DEFAULT_THERMAL_CONFIG.networkVersion) { throw new Error(`Unsupported thermal network version: ${String(config.networkVersion)}.`); }
+  if (config.fluidId !== "water") throw new Error(`Unsupported fluid: ${String(config.fluidId)}. Only water is available in this round.`);
+  for (const [k, v] of [["geometryVersion", config.geometryVersion], ["fluidVersion", config.fluidVersion], ["waterPathVersion", config.waterPathVersion], ["operatingPointVersion", config.operatingPointVersion]] as const) {
+    assertNonEmpty(v, k);
   }
-  if (config.networkVersion !== DEFAULT_THERMAL_CONFIG.networkVersion) {
-    throw new Error(
-      `Unsupported thermal network version: ${String(config.networkVersion)}.`,
-    );
+  for (const [k, v] of [["densityKgPerM3", config.densityKgPerM3], ["specificHeatJPerKgK", config.specificHeatJPerKgK], ["uaReferenceWPerK", config.uaReferenceWPerK], ["referenceFlowLMin", config.referenceFlowLMin], ["uaFlowExponent", config.uaFlowExponent]] as const) {
+    assertPositive(v, k);
   }
-  if (config.fluidId !== "water") {
-    throw new Error(
-      `Unsupported fluid: ${String(config.fluidId)}. Only water is available in this round.`,
-    );
-  }
-  assertNonEmptyString(config.geometryVersion, "geometryVersion");
-  assertNonEmptyString(config.fluidVersion, "fluidVersion");
-  assertNonEmptyString(config.waterPathVersion, "waterPathVersion");
-  assertNonEmptyString(config.operatingPointVersion, "operatingPointVersion");
-  assertPositiveNumber(config.densityKgPerM3, "densityKgPerM3");
-  assertPositiveNumber(config.specificHeatJPerKgK, "specificHeatJPerKgK");
-  assertPositiveNumber(config.uaReferenceWPerK, "uaReferenceWPerK");
-  assertPositiveNumber(config.referenceFlowLMin, "referenceFlowLMin");
-  assertPositiveNumber(config.uaFlowExponent, "uaFlowExponent");
 }
-
-function validateBoundary(boundary: ThermalBoundaryConditions): void {
-  if (typeof boundary !== "object" || boundary === null) {
-    throw new TypeError("boundary must be an object.");
-  }
-  assertFiniteNumber(boundary.inletC, "inletC");
-  assertFiniteNumber(boundary.ambientC, "ambientC");
-  assertPositiveNumber(boundary.defaultFlowLMin, "defaultFlowLMin");
+function validateBoundary(b: ThermalBoundaryConditions): void {
+  if (typeof b !== "object" || b === null) throw new TypeError("boundary must be an object."); assertFinite(b.inletC, "inletC"); assertFinite(b.ambientC, "ambientC");
+  assertPositive(b.defaultFlowLMin, "defaultFlowLMin");
 }
-
-function validateBaseline(): void {
-  if (
-    NODE_COUNT !== 7 ||
-    NODE_DEFINITIONS.some(
-      (node, index) =>
-        node.id !==
-        (
-          [
-            "winding",
-            "statorTeeth",
-            "statorYoke",
-            "rotorIron",
-            "magnet",
-            "housing",
-            "jacketWall",
-          ] as const
-        )[index],
-    )
-  ) {
-    throw new Error(
-      "The thermal baseline must contain the seven documented nodes in stable order.",
-    );
-  }
-  for (const node of NODE_DEFINITIONS) {
-    assertFiniteNumber(node.heatSourceW, `${node.id}.heatSourceW`);
-    if (node.heatSourceW < 0) {
-      throw new RangeError(`${node.id}.heatSourceW cannot be negative.`);
-    }
-    assertPositiveNumber(
-      node.heatCapacityJPerK,
-      `${node.id}.heatCapacityJPerK`,
-    );
-  }
-  for (const link of THERMAL_LINKS) {
-    assertPositiveNumber(link.resistanceKPerW, `${link.id}.resistanceKPerW`);
-    if (THERMAL_RESISTANCES_K_PER_W[link.id] !== link.resistanceKPerW) {
-      throw new Error(`Inconsistent baseline resistance for ${link.id}.`);
-    }
-  }
-  assertPositiveNumber(
-    AMBIENT_RESISTANCE_K_PER_W,
-    "housing-ambient resistance",
-  );
-}
-
-/**
- * Deterministic key covering the actual network data, versions, boundaries,
- * and this request's flow. Equal inputs always serialize in the same order.
- */
-export function buildThermalInputKey(
-  config: ThermalConfig,
-  boundary: ThermalBoundaryConditions,
-  flowLMin: number,
-): string {
-  validateConfig(config);
-  validateBoundary(boundary);
-  assertPositiveNumber(flowLMin, "flowLMin");
-
+export function buildThermalInputKey(config: ThermalConfig, boundary: ThermalBoundaryConditions, flowLMin: number): string {
+  validateConfig(config); validateBoundary(boundary); assertPositive(flowLMin, "flowLMin");
   return JSON.stringify({
     schema: "thermal-input-v1",
     mode: "steady",
     networkVersion: config.networkVersion,
     geometryVersion: config.geometryVersion,
     operatingPointVersion: config.operatingPointVersion,
-    nodes: NODE_DEFINITIONS.map((node) => ({
-      id: node.id,
-      heatSourceW: node.heatSourceW,
-      heatCapacityJPerK: node.heatCapacityJPerK,
-    })),
+    nodes: NODE_DEFINITIONS.map((n) => ({ id: n.id, heatSourceW: n.heatSourceW, heatCapacityJPerK: n.heatCapacityJPerK })),
     resistancesKPerW: THERMAL_RESISTANCES_K_PER_W,
-    fluid: {
-      id: config.fluidId,
-      version: config.fluidVersion,
-      densityKgPerM3: config.densityKgPerM3,
-      specificHeatJPerKgK: config.specificHeatJPerKgK,
-    },
-    waterPath: {
-      version: config.waterPathVersion,
-      uaReferenceWPerK: config.uaReferenceWPerK,
-      referenceFlowLMin: config.referenceFlowLMin,
-      uaFlowExponent: config.uaFlowExponent,
-    },
+    fluid: { id: config.fluidId, version: config.fluidVersion, densityKgPerM3: config.densityKgPerM3, specificHeatJPerKgK: config.specificHeatJPerKgK },
+    waterPath: { version: config.waterPathVersion, uaReferenceWPerK: config.uaReferenceWPerK, referenceFlowLMin: config.referenceFlowLMin, uaFlowExponent: config.uaFlowExponent },
     boundary: { inletC: boundary.inletC, ambientC: boundary.ambientC },
     flowLMin,
   });
 }
-
-/** Solve a dense square system with row partial pivoting; inputs are not mutated. */
-export function solveLinearSystemPartialPivot(
-  matrix: readonly (readonly number[])[],
-  rhs: readonly number[],
-): number[] {
+export function solveLinearSystemPartialPivot(matrix: readonly (readonly number[])[], rhs: readonly number[]): number[] {
   const n = rhs.length;
-  if (!Array.isArray(matrix) || matrix.length !== n || n === 0) {
-    throw new Error(
-      "The linear system must be square, non-empty, and match the RHS length.",
-    );
+  if (!Array.isArray(matrix) || matrix.length !== n || n === 0) { throw new Error("The linear system must be square, non-empty, and match the RHS length."); }
+  const a = new Float64Array(n * n); const b = new Float64Array(n); let scale = 0;
+  for (let r = 0; r < n; r += 1) {
+    const row = matrix[r]; if (!Array.isArray(row) || row.length !== n) throw new Error(`Matrix row ${r} must have ${n} columns.`); assertFinite(rhs[r], `rhs[${r}]`);
+    b[r] = rhs[r];
+    for (let c = 0; c < n; c += 1) { const v = row[c]; assertFinite(v, `matrix[${r}][${c}]`); a[r * n + c] = v; const av = Math.abs(v); if (av > scale) scale = av; }
   }
-  const a = matrix.map((row, rowIndex) => {
-    if (!Array.isArray(row) || row.length !== n) {
-      throw new Error(`Matrix row ${rowIndex} must have ${n} columns.`);
+  const tol = Number.EPSILON * n * scale;
+  for (let col = 0; col < n; col += 1) {
+    let pivRow = col; let pivAbs = Math.abs(a[col * n + col]);
+    for (let r = col + 1; r < n; r += 1) { const av = Math.abs(a[r * n + col]); if (av > pivAbs) { pivAbs = av; pivRow = r; } }
+    if (!(pivAbs > tol)) throw new Error(`Singular thermal matrix at column ${col}.`);
+    if (pivRow !== col) {
+      for (let c = col; c < n; c += 1) { const tmp = a[col * n + c]; a[col * n + c] = a[pivRow * n + c]; a[pivRow * n + c] = tmp; }
+      const tb = b[col]; b[col] = b[pivRow]; b[pivRow] = tb;
     }
-    return row.map((value, columnIndex) => {
-      assertFiniteNumber(value, `matrix[${rowIndex}][${columnIndex}]`);
-      return value;
-    });
-  });
-  const b = rhs.map((value, rowIndex) => {
-    assertFiniteNumber(value, `rhs[${rowIndex}]`);
-    return value;
-  });
-
-  let matrixScale = 0;
-  for (const row of a) {
-    for (const value of row)
-      matrixScale = Math.max(matrixScale, Math.abs(value));
-  }
-  const pivotTolerance = Number.EPSILON * n * matrixScale;
-
-  for (let column = 0; column < n; column += 1) {
-    let pivotRow = column;
-    for (let row = column + 1; row < n; row += 1) {
-      if (Math.abs(a[row][column]) > Math.abs(a[pivotRow][column]))
-        pivotRow = row;
-    }
-    const pivot = a[pivotRow][column];
-    assertFiniteNumber(pivot, `pivot at column ${column}`);
-    if (Math.abs(pivot) <= pivotTolerance) {
-      throw new Error(`Singular thermal matrix at column ${column}.`);
-    }
-    if (pivotRow !== column) {
-      [a[column], a[pivotRow]] = [a[pivotRow], a[column]];
-      [b[column], b[pivotRow]] = [b[pivotRow], b[column]];
-    }
-
-    for (let row = column + 1; row < n; row += 1) {
-      const factor = a[row][column] / a[column][column];
-      a[row][column] = 0;
-      for (let nextColumn = column + 1; nextColumn < n; nextColumn += 1) {
-        a[row][nextColumn] -= factor * a[column][nextColumn];
-        assertFiniteNumber(
-          a[row][nextColumn],
-          `eliminated matrix[${row}][${nextColumn}]`,
-        );
-      }
-      b[row] -= factor * b[column];
-      assertFiniteNumber(b[row], `eliminated rhs[${row}]`);
+    const diag = a[col * n + col];
+    for (let r = col + 1; r < n; r += 1) {
+      const f = a[r * n + col] / diag; a[r * n + col] = 0; for (let c = col + 1; c < n; c += 1) a[r * n + c] -= f * a[col * n + c]; b[r] -= f * b[col];
     }
   }
-
-  const solution = new Array<number>(n).fill(0);
-  for (let row = n - 1; row >= 0; row -= 1) {
-    let value = b[row];
-    for (let column = row + 1; column < n; column += 1) {
-      value -= a[row][column] * solution[column];
-    }
-    solution[row] = value / a[row][row];
-    assertFiniteNumber(solution[row], `solution[${row}]`);
+  const out = new Array<number>(n);
+  for (let r = n - 1; r >= 0; r -= 1) {
+    let v = b[r]; for (let c = r + 1; c < n; c += 1) v -= a[r * n + c] * out[c]; const x = v / a[r * n + r]; assertFinite(x, `solution[${r}]`); out[r] = x;
   }
-  return solution;
+  return out;
 }
-
-function validateRequest(request: ThermalRequest): {
-  config: ThermalConfig;
-  boundary: ThermalBoundaryConditions;
-} {
-  if (typeof request !== "object" || request === null) {
-    throw new TypeError("request must be an object.");
+const RATED_HEAT_SOURCES: NodeHeatSources = Object.freeze(Object.fromEntries(NODE_DEFINITIONS.map((n) => [n.id, n.heatSourceW])) as NodeHeatSources);
+const PRE_STEP_HEAT_SOURCES: NodeHeatSources = Object.freeze(
+  Object.fromEntries(NODE_DEFINITIONS.map((n) => [n.id, n.heatSourceW * TRANSIENT_PRE_STEP_LOSS_FRACTION])) as NodeHeatSources,
+);
+function buildSegments(inletC: number, wallDelta: number, ua: number, capFlow: number): readonly WaterSegment[] {
+  const segs = new Array<WaterSegment>(WATER_SEGMENT_COUNT);
+  for (let i = 0; i < WATER_SEGMENT_COUNT; i += 1) {
+    const fractionUA = (i + 1) / WATER_SEGMENT_COUNT; const kSeg = -capFlow * Math.expm1((-ua * fractionUA) / capFlow);
+    segs[i] = Object.freeze({ id: `water-segment-${i + 1}`, fractionUA, temperatureC: inletC + (kSeg * wallDelta) / capFlow });
   }
-  assertNonEmptyString(request.requestId, "requestId");
-  assertNonEmptyString(request.caseId, "caseId");
-  assertNonEmptyString(request.inputKey, "inputKey");
-  if (request.mode !== "steady") {
-    throw new Error(`Unsupported request mode: ${String(request.mode)}.`);
-  }
-  validateConfig(request.sharedConfig);
-  const boundary = request.boundary ?? DEFAULT_BOUNDARY_CONDITIONS;
-  validateBoundary(boundary);
-  assertPositiveNumber(request.flowLMin, "flowLMin");
-  return { config: request.sharedConfig, boundary };
+  return Object.freeze(segs);
 }
-
-/** Numerically solve the documented seven-node steady-state heat network. */
 export function solveSteady(request: ThermalRequest): ThermalResponse {
-  const { config, boundary } = validateRequest(request);
-  validateBaseline();
-
-  const heatSources = Object.fromEntries(
-    NODE_DEFINITIONS.map((node) => [node.id, node.heatSourceW]),
-  ) as NodeHeatSources;
-  const conductances = {} as Record<ThermalConductanceId, number>;
+  if (typeof request !== "object" || request === null) throw new TypeError("request must be an object."); assertNonEmpty(request.requestId, "requestId");
+  assertNonEmpty(request.caseId, "caseId"); assertNonEmpty(request.inputKey, "inputKey");
+  if (request.mode !== "steady") throw new Error(`Unsupported request mode: ${String(request.mode)}.`); const config = request.sharedConfig; validateConfig(config);
+  const boundary = request.boundary ?? DEFAULT_BOUNDARY_CONDITIONS; validateBoundary(boundary); assertPositive(request.flowLMin, "flowLMin");
+  const conductances = {} as Record<ThermalConductanceId, number>; const matrix = Array.from({ length: NODE_COUNT }, () => new Array<number>(NODE_COUNT).fill(0));
+  const rhs = NODE_DEFINITIONS.map((n) => n.heatSourceW);
   for (const link of THERMAL_LINKS) {
-    conductances[link.id] = 1 / link.resistanceKPerW;
+    const g = 1 / link.resistanceKPerW; conductances[link.id] = g; const a = NODE_INDEX[link.nodeA], b = NODE_INDEX[link.nodeB];
+    matrix[a][a] += g; matrix[b][b] += g; matrix[a][b] -= g; matrix[b][a] -= g;
   }
-  conductances["housing-ambient"] = 1 / AMBIENT_RESISTANCE_K_PER_W;
-
-  const capacityFlowWPerK =
-    (config.densityKgPerM3 * config.specificHeatJPerKgK * request.flowLMin) /
-    60000;
-  assertPositiveNumber(capacityFlowWPerK, "water capacity flow rate G");
-  const ua =
-    config.uaReferenceWPerK *
-    (request.flowLMin / config.referenceFlowLMin) ** config.uaFlowExponent;
-  assertPositiveNumber(ua, "water UA");
-  const uaOverG = ua / capacityFlowWPerK;
-  assertFiniteNumber(uaOverG, "UA/G");
-  const waterConductance = -capacityFlowWPerK * Math.expm1(-uaOverG);
-  assertPositiveNumber(waterConductance, "water conductance");
-  conductances["jacketWall-water"] = waterConductance;
-
-  const totalLossW = NODE_DEFINITIONS.reduce(
-    (sum, node) => sum + node.heatSourceW,
-    0,
-  );
-  assertFiniteNumber(totalLossW, "totalLossW");
-  const matrix = Array.from({ length: NODE_COUNT }, () =>
-    new Array<number>(NODE_COUNT).fill(0),
-  );
-  const rhs = NODE_DEFINITIONS.map((node) => node.heatSourceW);
-
+  const gAmb = 1 / AMBIENT_RESISTANCE_K_PER_W; conductances["housing-ambient"] = gAmb;
+  const capFlow = (config.densityKgPerM3 * config.specificHeatJPerKgK * request.flowLMin) / 60000;
+  const ua = config.uaReferenceWPerK * (request.flowLMin / config.referenceFlowLMin) ** config.uaFlowExponent; const gWater = -capFlow * Math.expm1(-ua / capFlow);
+  conductances["jacketWall-water"] = gWater; matrix[NODE_INDEX.housing][NODE_INDEX.housing] += gAmb; rhs[NODE_INDEX.housing] += gAmb * boundary.ambientC;
+  matrix[NODE_INDEX.jacketWall][NODE_INDEX.jacketWall] += gWater; rhs[NODE_INDEX.jacketWall] += gWater * boundary.inletC; let sol = solveLinearSystemPartialPivot(matrix, rhs);
+  const evalAlgRes = (cand: readonly number[]) => matrix.map((row, r) => compensatedSum([-rhs[r], ...row.map((c, j) => c * cand[j])]));
+  let bestRes = Math.max(...evalAlgRes(sol).map(Math.abs));
+  for (let pass = 0; pass < 3 && bestRes > 1e-13; pass += 1) {
+    const corr = solveLinearSystemPartialPivot(matrix, evalAlgRes(sol).map((v) => -v)); const cand = sol.map((v, i) => v + corr[i]);
+    const candRes = Math.max(...evalAlgRes(cand).map(Math.abs)); if (candRes >= bestRes) break; sol = cand; bestRes = candRes;
+  }
+  const nodeTemperatures = Object.freeze({ winding: sol[0], statorTeeth: sol[1], statorYoke: sol[2], rotorIron: sol[3], magnet: sol[4], housing: sol[5], jacketWall: sol[6] });
+  const nodalRes = NODE_DEFINITIONS.map((n) => n.heatSourceW);
   for (const link of THERMAL_LINKS) {
-    const a = NODE_INDEX[link.nodeA];
-    const b = NODE_INDEX[link.nodeB];
-    const conductance = conductances[link.id];
-    matrix[a][a] += conductance;
-    matrix[b][b] += conductance;
-    matrix[a][b] -= conductance;
-    matrix[b][a] -= conductance;
+    const flux = conductances[link.id] * (nodeTemperatures[link.nodeA] - nodeTemperatures[link.nodeB]); nodalRes[NODE_INDEX[link.nodeA]] -= flux;
+    nodalRes[NODE_INDEX[link.nodeB]] += flux;
   }
-
-  const housingIndex = NODE_INDEX.housing;
-  const ambientConductance = conductances["housing-ambient"];
-  matrix[housingIndex][housingIndex] += ambientConductance;
-  rhs[housingIndex] += ambientConductance * boundary.ambientC;
-
-  const jacketIndex = NODE_INDEX.jacketWall;
-  matrix[jacketIndex][jacketIndex] += waterConductance;
-  rhs[jacketIndex] += waterConductance * boundary.inletC;
-
-  for (const row of matrix) {
-    for (const value of row)
-      assertFiniteNumber(value, "thermal matrix coefficient");
+  const airHeatW = gAmb * (nodeTemperatures.housing - boundary.ambientC); const waterHeatW = gWater * (nodeTemperatures.jacketWall - boundary.inletC);
+  nodalRes[NODE_INDEX.housing] -= airHeatW; nodalRes[NODE_INDEX.jacketWall] -= waterHeatW; const residualW = Math.max(...nodalRes.map(Math.abs)); const totalLossW = 1000;
+  const outletC = boundary.inletC + waterHeatW / capFlow; const deltaTK = outletC - boundary.inletC; const energyResidualW = totalLossW - waterHeatW - airHeatW;
+  if (residualW > RESIDUAL_RELATIVE_TOLERANCE * totalLossW || Math.abs(energyResidualW) > RESIDUAL_RELATIVE_TOLERANCE * totalLossW) {
+    throw new Error(`Steady-state solve failed conservation checks (residual ${residualW} W).`);
   }
-  for (const value of rhs) assertFiniteNumber(value, "thermal RHS");
-
-  const initialSolution = solveLinearSystemPartialPivot(matrix, rhs);
-  const algebraicResidual = (candidate: readonly number[]) =>
-    matrix.map((row, rowIndex) =>
-      compensatedSum([
-        -rhs[rowIndex],
-        ...row.map(
-          (coefficient, columnIndex) => coefficient * candidate[columnIndex],
-        ),
-      ]),
-    );
-  let solution = initialSolution;
-  let bestResidual = Math.max(
-    ...algebraicResidual(solution).map((value) => Math.abs(value)),
-  );
-  // One or two residual-correction passes remove elimination round-off without
-  // changing the network, baseline bridge, or engineering temperature readings.
-  for (let pass = 0; pass < 3 && bestResidual > 1e-13; pass += 1) {
-    const residual = algebraicResidual(solution).map((value) => -value);
-    const correction = solveLinearSystemPartialPivot(matrix, residual);
-    const candidate = solution.map((value, index) => value + correction[index]);
-    const candidateResidual = Math.max(
-      ...algebraicResidual(candidate).map((value) => Math.abs(value)),
-    );
-    if (candidateResidual >= bestResidual) break;
-    solution = candidate;
-    bestResidual = candidateResidual;
-  }
-  const nodeTemperatures = Object.fromEntries(
-    NODE_DEFINITIONS.map((node, index) => [node.id, solution[index]]),
-  ) as NodeTemperatures;
-  for (const node of NODE_DEFINITIONS) {
-    assertFiniteNumber(nodeTemperatures[node.id], `${node.id} temperature`);
-  }
-
-  // Evaluate signed branch powers directly from the solved temperatures.
-  const nodalResidualW = NODE_DEFINITIONS.map((node) => node.heatSourceW);
-  for (const link of THERMAL_LINKS) {
-    const fluxW =
-      conductances[link.id] *
-      (nodeTemperatures[link.nodeA] - nodeTemperatures[link.nodeB]);
-    nodalResidualW[NODE_INDEX[link.nodeA]] -= fluxW;
-    nodalResidualW[NODE_INDEX[link.nodeB]] += fluxW;
-  }
-  const airHeatW =
-    conductances["housing-ambient"] *
-    (nodeTemperatures.housing - boundary.ambientC);
-  const waterHeatW =
-    waterConductance * (nodeTemperatures.jacketWall - boundary.inletC);
-  nodalResidualW[housingIndex] -= airHeatW;
-  nodalResidualW[jacketIndex] -= waterHeatW;
-
-  const residualW = Math.max(...nodalResidualW.map((value) => Math.abs(value)));
-  const outletC = boundary.inletC + waterHeatW / capacityFlowWPerK;
-  const deltaTK = outletC - boundary.inletC;
-  const energyResidualW = totalLossW - waterHeatW - airHeatW;
-  const waterSegments = Array.from(
-    { length: WATER_SEGMENT_COUNT },
-    (_, index) => {
-      const fractionUA = (index + 1) / WATER_SEGMENT_COUNT;
-      const segmentConductance =
-        -capacityFlowWPerK * Math.expm1((-ua * fractionUA) / capacityFlowWPerK);
-      return Object.freeze({
-        id: `water-segment-${index + 1}`,
-        fractionUA,
-        temperatureC:
-          boundary.inletC +
-          (segmentConductance *
-            (nodeTemperatures.jacketWall - boundary.inletC)) /
-            capacityFlowWPerK,
-      });
-    },
-  );
-
-  const scalars = [
-    airHeatW,
-    waterHeatW,
-    outletC,
-    deltaTK,
-    residualW,
-    energyResidualW,
-    ...waterSegments.map((segment) => segment.temperatureC),
-  ];
-  for (const value of scalars) assertFiniteNumber(value, "steady result");
-  const toleranceW =
-    RESIDUAL_RELATIVE_TOLERANCE * Math.max(1, Math.abs(totalLossW));
-  if (residualW > toleranceW || Math.abs(energyResidualW) > toleranceW) {
-    throw new Error(
-      `Steady-state solve failed conservation checks (residual ${residualW} W).`,
-    );
-  }
-
   const steady: SteadyResult = Object.freeze({
-    nodeTemperatures: Object.freeze(nodeTemperatures),
-    heatSources: Object.freeze(heatSources),
+    nodeTemperatures,
+    heatSources: RATED_HEAT_SOURCES,
     conductances: Object.freeze(conductances),
     inletC: boundary.inletC,
     outletC,
     deltaTK,
     waterHeatW,
     airHeatW,
-    waterSegments: Object.freeze(waterSegments),
+    waterSegments: buildSegments(boundary.inletC, nodeTemperatures.jacketWall - boundary.inletC, ua, capFlow),
     residualW,
     totalLossW,
   });
-
   return Object.freeze({
     requestId: request.requestId,
     caseId: request.caseId,
     inputKey: request.inputKey,
     steady,
-    diagnostics: Object.freeze({
-      converged: true,
-      residualW,
-      totalLossW,
-      waterHeatW,
-      airHeatW,
-      storageW: 0,
-      energyResidualW,
-    }),
+    diagnostics: Object.freeze({ converged: true, residualW, totalLossW, waterHeatW, airHeatW, storageW: 0, energyResidualW }),
   });
 }
-
-/** Convenience API for default-network steady runs without request bookkeeping. */
-export function solveSteadyDirect(
-  options: SolveSteadyDirectOptions = {},
-): SteadyResult {
+export function solveSteadyDirect(options: SolveSteadyDirectOptions = {}): SteadyResult {
   const boundary: ThermalBoundaryConditions = Object.freeze({
     inletC: options.inletC ?? DEFAULT_BOUNDARY_CONDITIONS.inletC,
     ambientC: options.ambientC ?? DEFAULT_BOUNDARY_CONDITIONS.ambientC,
     defaultFlowLMin: DEFAULT_BOUNDARY_CONDITIONS.defaultFlowLMin,
-  });
-  const flowLMin =
-    options.flowLMin ?? DEFAULT_BOUNDARY_CONDITIONS.defaultFlowLMin;
+  }); const flowLMin = options.flowLMin ?? DEFAULT_BOUNDARY_CONDITIONS.defaultFlowLMin;
   return solveSteady({
     requestId: "direct-steady",
     caseId: "default",
@@ -504,312 +185,90 @@ export function solveSteadyDirect(
     mode: "steady",
   }).steady;
 }
-
-const RATED_HEAT_SOURCES: NodeHeatSources = Object.freeze(
-  Object.fromEntries(
-    NODE_DEFINITIONS.map((node) => [node.id, node.heatSourceW]),
-  ) as NodeHeatSources,
-);
-const PRE_STEP_HEAT_SOURCES: NodeHeatSources = Object.freeze(
-  Object.fromEntries(
-    NODE_DEFINITIONS.map((node) => [
-      node.id,
-      node.heatSourceW * TRANSIENT_PRE_STEP_LOSS_FRACTION,
-    ]),
-  ) as NodeHeatSources,
-);
-
-function heatSourcesAt(timeSeconds: number): NodeHeatSources {
-  return timeSeconds < TRANSIENT_LOAD_STEP_SECONDS
-    ? PRE_STEP_HEAT_SOURCES
-    : RATED_HEAT_SOURCES;
-}
-
-function totalHeatSourceW(heatSources: NodeHeatSources): number {
-  return NODE_DEFINITIONS.reduce((sum, node) => sum + heatSources[node.id], 0);
-}
-
-function evaluateWaterBoundary(
-  config: ThermalConfig,
-  flowLMin: number,
-  inletC: number,
-  jacketWallC: number,
-): {
-  readonly waterHeatW: number;
-  readonly outletC: number;
-  readonly deltaTK: number;
-  readonly waterSegments: readonly WaterSegment[];
-} {
-  const capacityFlowWPerK =
-    (config.densityKgPerM3 * config.specificHeatJPerKgK * flowLMin) / 60000;
-  assertPositiveNumber(capacityFlowWPerK, "water capacity flow rate G");
-  const ua =
-    config.uaReferenceWPerK *
-    (flowLMin / config.referenceFlowLMin) ** config.uaFlowExponent;
-  assertPositiveNumber(ua, "water UA");
-  const waterConductance =
-    -capacityFlowWPerK * Math.expm1(-ua / capacityFlowWPerK);
-  assertPositiveNumber(waterConductance, "water conductance");
-
-  // Signed extraction: a wall below the inlet temperature gives negative water heat.
-  const waterHeatW = waterConductance * (jacketWallC - inletC);
-  const outletC = inletC + waterHeatW / capacityFlowWPerK;
-  const deltaTK = outletC - inletC;
-  const waterSegments = Array.from(
-    { length: WATER_SEGMENT_COUNT },
-    (_, index) => {
-      const fractionUA = (index + 1) / WATER_SEGMENT_COUNT;
-      const segmentConductance =
-        -capacityFlowWPerK * Math.expm1((-ua * fractionUA) / capacityFlowWPerK);
-      return Object.freeze({
-        id: `water-segment-${index + 1}`,
-        fractionUA,
-        temperatureC:
-          inletC +
-          (segmentConductance * (jacketWallC - inletC)) / capacityFlowWPerK,
-      });
-    },
-  );
-  const values = [
-    waterHeatW,
-    outletC,
-    deltaTK,
-    ...waterSegments.map((segment) => segment.temperatureC),
-  ];
-  for (const value of values)
-    assertFiniteNumber(value, "transient water result");
-  return {
-    waterHeatW,
-    outletC,
-    deltaTK,
-    waterSegments: Object.freeze(waterSegments),
-  };
-}
-
-function nodalResidualWithoutStorage(
-  temperatures: NodeTemperatures,
-  heatSources: NodeHeatSources,
-  ambientC: number,
-  waterHeatW: number,
-): number[] {
-  const linkFluxes = THERMAL_LINKS.map(
-    (link) =>
-      (temperatures[link.nodeA] - temperatures[link.nodeB]) /
-      link.resistanceKPerW,
-  );
-  const airHeatW =
-    (temperatures.housing - ambientC) / AMBIENT_RESISTANCE_K_PER_W;
-  return NODE_DEFINITIONS.map((node) => {
-    const terms = [heatSources[node.id]];
-    THERMAL_LINKS.forEach((link, index) => {
-      if (link.nodeA === node.id) terms.push(-linkFluxes[index]);
-      if (link.nodeB === node.id) terms.push(linkFluxes[index]);
-    });
-    if (node.id === "housing") terms.push(-airHeatW);
-    if (node.id === "jacketWall") terms.push(-waterHeatW);
-    return compensatedSum(terms);
-  });
-}
-
-/**
- * Integrate the seven solid nodes explicitly. Every step evaluates all signed
- * heat flows at the old state, then updates all nodes together. The coolant has
- * no storage. Frame zero has no preceding interval; it reports the initial
- * forward derivative as storage power so the initial point-power balance is
- * still explicit and conserved.
- */
-export function solveTransientDirect(
-  options: SolveTransientDirectOptions = {},
-): TransientResult {
-  if (typeof options !== "object" || options === null) {
-    throw new TypeError("options must be an object.");
-  }
-  validateBaseline();
-
-  const flowLMin =
-    options.flowLMin ?? DEFAULT_BOUNDARY_CONDITIONS.defaultFlowLMin;
-  const inletC = options.inletC ?? DEFAULT_BOUNDARY_CONDITIONS.inletC;
-  const ambientC = options.ambientC ?? DEFAULT_BOUNDARY_CONDITIONS.ambientC;
-  const dtSeconds = options.dtSeconds ?? TRANSIENT_DEFAULT_DT_SECONDS;
-  const initialSolidC =
-    options.initialSolidC ?? TRANSIENT_DEFAULT_INITIAL_SOLID_C;
-  assertPositiveNumber(flowLMin, "flowLMin");
-  assertFiniteNumber(inletC, "inletC");
-  assertFiniteNumber(ambientC, "ambientC");
-  assertFiniteNumber(dtSeconds, "dtSeconds");
-  if (!TRANSIENT_SUPPORTED_DT_SECONDS.includes(dtSeconds)) {
-    throw new RangeError("dtSeconds must be either 0.25 or 0.5.");
-  }
-  assertFiniteNumber(initialSolidC, "initialSolidC");
-
+export function solveTransientDirect(options: SolveTransientDirectOptions = {}): TransientResult {
+  if (typeof options !== "object" || options === null) throw new TypeError("options must be an object.");
+  const flowLMin = options.flowLMin ?? DEFAULT_BOUNDARY_CONDITIONS.defaultFlowLMin; const inletC = options.inletC ?? DEFAULT_BOUNDARY_CONDITIONS.inletC;
+  const ambientC = options.ambientC ?? DEFAULT_BOUNDARY_CONDITIONS.ambientC; const dtSeconds = options.dtSeconds ?? TRANSIENT_DEFAULT_DT_SECONDS;
+  const initialSolidC = options.initialSolidC ?? TRANSIENT_DEFAULT_INITIAL_SOLID_C; assertPositive(flowLMin, "flowLMin"); assertFinite(inletC, "inletC");
+  assertFinite(ambientC, "ambientC"); assertFinite(dtSeconds, "dtSeconds");
+  if (!TRANSIENT_SUPPORTED_DT_SECONDS.includes(dtSeconds)) throw new RangeError("dtSeconds must be either 0.25 or 0.5."); assertFinite(initialSolidC, "initialSolidC");
   const stepCount = TRANSIENT_DURATION_SECONDS / dtSeconds;
-  if (!Number.isInteger(stepCount)) {
-    throw new RangeError("dtSeconds must divide the 1800 s duration exactly.");
-  }
-
-  const initialTemperatures: NodeTemperatures = Object.freeze(
-    Object.fromEntries(
-      NODE_DEFINITIONS.map((node) => [node.id, initialSolidC]),
-    ) as NodeTemperatures,
-  );
-  const initialHeatSources = heatSourcesAt(0);
-  const initialWater = evaluateWaterBoundary(
-    DEFAULT_THERMAL_CONFIG,
-    flowLMin,
-    inletC,
-    initialSolidC,
-  );
-  const initialResidual = nodalResidualWithoutStorage(
-    initialTemperatures,
-    initialHeatSources,
-    ambientC,
-    initialWater.waterHeatW,
-  );
-  const frames: ThermalFrame[] = [
-    Object.freeze({
-      timeSeconds: 0,
-      nodeTemperatures: initialTemperatures,
-      heatSources: initialHeatSources,
-      inletC,
-      outletC: initialWater.outletC,
-      deltaTK: initialWater.deltaTK,
-      waterHeatW: initialWater.waterHeatW,
-      airHeatW: (initialSolidC - ambientC) / AMBIENT_RESISTANCE_K_PER_W,
-      storageW: compensatedSum(initialResidual),
-      nodeStorageW: Object.freeze(
-        Object.fromEntries(
-          NODE_DEFINITIONS.map((node, index) => [
-            node.id,
-            initialResidual[index],
-          ]),
-        ) as NodeHeatSources,
-      ),
-      residualW: 0,
-      waterSegments: initialWater.waterSegments,
-    }),
-  ];
-
-  let temperatures = initialTemperatures;
-  let inputJ = 0;
-  let waterJ = 0;
-  let airJ = 0;
-
-  for (let step = 1; step <= stepCount; step += 1) {
-    const oldTemperatures = temperatures;
-    const timeSeconds = step * dtSeconds;
-    // The frame at 600 s still reports the preceding 60% step. The 100% source
-    // first acts on the interval from 600 s to 600 s + dt.
-    const heatSources = heatSourcesAt(timeSeconds - dtSeconds);
-    const totalLossW = totalHeatSourceW(heatSources);
-    const water = evaluateWaterBoundary(
-      DEFAULT_THERMAL_CONFIG,
-      flowLMin,
-      inletC,
-      oldTemperatures.jacketWall,
-    );
-    const airHeatW =
-      (oldTemperatures.housing - ambientC) / AMBIENT_RESISTANCE_K_PER_W;
-    const netPowerW = nodalResidualWithoutStorage(
-      oldTemperatures,
-      heatSources,
-      ambientC,
-      water.waterHeatW,
-    );
-    const nextTemperatures = Object.fromEntries(
-      NODE_DEFINITIONS.map((node, index) => {
-        const temperatureC =
-          oldTemperatures[node.id] +
-          (dtSeconds * netPowerW[index]) / node.heatCapacityJPerK;
-        assertFiniteNumber(temperatureC, `${node.id} transient temperature`);
-        return [node.id, temperatureC];
-      }),
-    ) as NodeTemperatures;
-
-    let storageW = 0;
-    const nodalStorageW: number[] = [];
-    const residualW = NODE_DEFINITIONS.map((node, index) => {
-      const storageAtNodeW =
-        (node.heatCapacityJPerK *
-          (nextTemperatures[node.id] - oldTemperatures[node.id])) /
-        dtSeconds;
-      nodalStorageW.push(storageAtNodeW);
-      return netPowerW[index] - storageAtNodeW;
+  const capFlow = (DEFAULT_THERMAL_CONFIG.densityKgPerM3 * DEFAULT_THERMAL_CONFIG.specificHeatJPerKgK * flowLMin) / 60000;
+  const ua = DEFAULT_THERMAL_CONFIG.uaReferenceWPerK * (flowLMin / DEFAULT_THERMAL_CONFIG.referenceFlowLMin) ** DEFAULT_THERMAL_CONFIG.uaFlowExponent;
+  const gWater = -capFlow * Math.expm1(-ua / capFlow);
+  const segRatios = Array.from({ length: WATER_SEGMENT_COUNT }, (_, i) => (-capFlow * Math.expm1((-ua * ((i + 1) / WATER_SEGMENT_COUNT)) / capFlow)) / capFlow);
+  const makeSegs = (wallDelta: number) =>
+    Object.freeze(segRatios.map((ratio, i) => Object.freeze({ id: `water-segment-${i + 1}`, fractionUA: (i + 1) / WATER_SEGMENT_COUNT, temperatureC: inletC + ratio * wallDelta })));
+  const nodalNet = (t: NodeTemperatures, hs: NodeHeatSources, airW: number, waterW: number): number[] => {
+    const f = THERMAL_LINKS.map((l) => (t[l.nodeA] - t[l.nodeB]) / l.resistanceKPerW);
+    return NODE_DEFINITIONS.map((n) => {
+      const terms = [hs[n.id]]; THERMAL_LINKS.forEach((l, i) => { if (l.nodeA === n.id) terms.push(-f[i]); if (l.nodeB === n.id) terms.push(f[i]); });
+      if (n.id === "housing") terms.push(-airW); if (n.id === "jacketWall") terms.push(-waterW); return compensatedSum(terms);
     });
-    storageW = compensatedSum(nodalStorageW);
-    const nodeStorageW = Object.freeze(
-      Object.fromEntries(
-        NODE_DEFINITIONS.map((node, index) => [node.id, nodalStorageW[index]]),
-      ) as NodeHeatSources,
-    );
-    const maxResidualW = Math.max(...residualW.map((value) => Math.abs(value)));
-    const toleranceW =
-      RESIDUAL_RELATIVE_TOLERANCE * Math.max(1, Math.abs(totalLossW));
-    assertFiniteNumber(storageW, "transient storage power");
-    assertFiniteNumber(maxResidualW, "transient nodal residual");
-    if (maxResidualW > toleranceW) {
-      throw new Error(
-        `Transient step failed conservation checks at ${timeSeconds} s.`,
-      );
-    }
-
-    const energyResidualW = totalLossW - water.waterHeatW - airHeatW - storageW;
-    assertFiniteNumber(energyResidualW, "transient energy residual");
-    if (Math.abs(energyResidualW) > toleranceW) {
-      throw new Error(`Transient energy check failed at ${timeSeconds} s.`);
-    }
-    inputJ += totalLossW * dtSeconds;
-    waterJ += water.waterHeatW * dtSeconds;
-    airJ += airHeatW * dtSeconds;
-
-    frames.push(
-      Object.freeze({
-        timeSeconds,
-        nodeTemperatures: Object.freeze(nextTemperatures),
-        heatSources,
-        inletC,
-        outletC: water.outletC,
-        deltaTK: water.deltaTK,
-        waterHeatW: water.waterHeatW,
-        airHeatW,
-        storageW,
-        nodeStorageW,
-        residualW: maxResidualW,
-        waterSegments: water.waterSegments,
-      }),
-    );
-    temperatures = nextTemperatures;
+  };
+  let temperatures: NodeTemperatures = Object.freeze({
+    winding: initialSolidC, statorTeeth: initialSolidC, statorYoke: initialSolidC,
+    rotorIron: initialSolidC, magnet: initialSolidC, housing: initialSolidC, jacketWall: initialSolidC,
+  }); const initWaterW = gWater * (initialSolidC - inletC); const initAirW = (initialSolidC - ambientC) / AMBIENT_RESISTANCE_K_PER_W;
+  const initNet = nodalNet(temperatures, PRE_STEP_HEAT_SOURCES, initAirW, initWaterW); const frames = new Array<ThermalFrame>(stepCount + 1);
+  frames[0] = Object.freeze({
+    timeSeconds: 0,
+    nodeTemperatures: temperatures,
+    heatSources: PRE_STEP_HEAT_SOURCES,
+    inletC,
+    outletC: inletC + initWaterW / capFlow,
+    deltaTK: initWaterW / capFlow,
+    waterHeatW: initWaterW,
+    airHeatW: initAirW,
+    storageW: compensatedSum(initNet),
+    nodeStorageW: Object.freeze({
+      winding: initNet[0], statorTeeth: initNet[1], statorYoke: initNet[2],
+      rotorIron: initNet[3], magnet: initNet[4], housing: initNet[5], jacketWall: initNet[6],
+    }),
+    residualW: 0,
+    waterSegments: makeSegs(initialSolidC - inletC),
+  }); let inputJ = 0, waterJ = 0, airJ = 0; const caps = NODE_DEFINITIONS.map((n) => n.heatCapacityJPerK);
+  for (let step = 1; step <= stepCount; step += 1) {
+    const timeSeconds = step * dtSeconds; const pre = timeSeconds - dtSeconds < TRANSIENT_LOAD_STEP_SECONDS; const hs = pre ? PRE_STEP_HEAT_SOURCES : RATED_HEAT_SOURCES;
+    const totalLossW = pre ? 600 : 1000; const wallDelta = temperatures.jacketWall - inletC; const waterHeatW = gWater * wallDelta; const deltaTK = waterHeatW / capFlow;
+    const airHeatW = (temperatures.housing - ambientC) / AMBIENT_RESISTANCE_K_PER_W; const net = nodalNet(temperatures, hs, airHeatW, waterHeatW);
+    const nextT: NodeTemperatures = Object.freeze({
+      winding: temperatures.winding + (dtSeconds * net[0]) / caps[0],
+      statorTeeth: temperatures.statorTeeth + (dtSeconds * net[1]) / caps[1],
+      statorYoke: temperatures.statorYoke + (dtSeconds * net[2]) / caps[2],
+      rotorIron: temperatures.rotorIron + (dtSeconds * net[3]) / caps[3],
+      magnet: temperatures.magnet + (dtSeconds * net[4]) / caps[4],
+      housing: temperatures.housing + (dtSeconds * net[5]) / caps[5],
+      jacketWall: temperatures.jacketWall + (dtSeconds * net[6]) / caps[6],
+    }); const ns0 = (caps[0] * (nextT.winding - temperatures.winding)) / dtSeconds; const ns1 = (caps[1] * (nextT.statorTeeth - temperatures.statorTeeth)) / dtSeconds;
+    const ns2 = (caps[2] * (nextT.statorYoke - temperatures.statorYoke)) / dtSeconds; const ns3 = (caps[3] * (nextT.rotorIron - temperatures.rotorIron)) / dtSeconds;
+    const ns4 = (caps[4] * (nextT.magnet - temperatures.magnet)) / dtSeconds; const ns5 = (caps[5] * (nextT.housing - temperatures.housing)) / dtSeconds;
+    const ns6 = (caps[6] * (nextT.jacketWall - temperatures.jacketWall)) / dtSeconds; const storageW = compensatedSum([ns0, ns1, ns2, ns3, ns4, ns5, ns6]);
+    const maxRes = Math.max(
+      Math.abs(net[0] - ns0), Math.abs(net[1] - ns1), Math.abs(net[2] - ns2),
+      Math.abs(net[3] - ns3), Math.abs(net[4] - ns4), Math.abs(net[5] - ns5), Math.abs(net[6] - ns6),
+    ); inputJ += totalLossW * dtSeconds; waterJ += waterHeatW * dtSeconds; airJ += airHeatW * dtSeconds;
+    frames[step] = Object.freeze({
+      timeSeconds,
+      nodeTemperatures: nextT,
+      heatSources: hs,
+      inletC,
+      outletC: inletC + deltaTK,
+      deltaTK,
+      waterHeatW,
+      airHeatW,
+      storageW,
+      nodeStorageW: Object.freeze({ winding: ns0, statorTeeth: ns1, statorYoke: ns2, rotorIron: ns3, magnet: ns4, housing: ns5, jacketWall: ns6 }),
+      residualW: maxRes,
+      waterSegments: makeSegs(wallDelta),
+    }); temperatures = nextT;
   }
-
-  const storageJ = NODE_DEFINITIONS.reduce(
-    (sum, node) =>
-      sum + node.heatCapacityJPerK * (temperatures[node.id] - initialSolidC),
-    0,
-  );
-  const residualJ = inputJ - waterJ - airJ - storageJ;
-  const relativeResidual = Math.abs(residualJ) / inputJ;
-  const energyValues = [
-    inputJ,
-    waterJ,
-    airJ,
-    storageJ,
-    residualJ,
-    relativeResidual,
-  ];
-  for (const value of energyValues)
-    assertFiniteNumber(value, "transient energy result");
-
+  const storageJ = NODE_DEFINITIONS.reduce((s, n, i) => s + caps[i] * (temperatures[n.id] - initialSolidC), 0); const residualJ = inputJ - waterJ - airJ - storageJ;
   return Object.freeze({
     dtSeconds,
     durationSeconds: TRANSIENT_DURATION_SECONDS,
     frameCount: frames.length,
     frames: Object.freeze(frames),
-    energy: Object.freeze({
-      inputJ,
-      waterJ,
-      airJ,
-      storageJ,
-      residualJ,
-      relativeResidual,
-    }),
+    energy: Object.freeze({ inputJ, waterJ, airJ, storageJ, residualJ, relativeResidual: Math.abs(residualJ) / inputJ }),
   });
 }

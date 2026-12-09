@@ -1,75 +1,29 @@
 import { useEffect, useState } from "react";
-import {
-  computeValidationBenchmarks,
-  type ValidationBenchmark,
-  type ValidationBenchmarkResult,
-} from "../thermal/validationBenchmarks";
-
-export function formatValidationValue(
-  id: ValidationBenchmark["id"],
-  value: number,
-  unit: string,
-): string {
-  const suffix = unit ? ` ${unit}` : "";
-  if (id === "closure") return `${value.toExponential(2)}${suffix}`;
+import { computeValidationBenchmarks, type ValidationBenchmark, type ValidationBenchmarkResult } from "../thermal/validationBenchmarks";
+export function formatValidationValue(id: ValidationBenchmark["id"], value: number, unit: string): string {
+  const suffix = unit ? ` ${unit}` : ""; if (id === "closure") return `${value.toExponential(2)}${suffix}`;
   if (id === "pmsm") return `${value.toFixed(1)}${suffix}`;
   if (id === "gnielinski") return `${value.toFixed(2)}${suffix}`;
   if (id === "darcy") return `${value.toFixed(1)}${suffix}`;
   return `${value.toFixed(4)}${suffix}`;
 }
-
 export function formatValidationReference(item: ValidationBenchmark): string {
-  return item.id === "pmsm"
-    ? "100–130 ℃"
-    : formatValidationValue(item.id, item.referenceValue, item.unit);
+  return item.id === "pmsm" ? "100–130 ℃" : formatValidationValue(item.id, item.referenceValue, item.unit);
 }
-
-export default function ValidationModal({
-  open,
-  onClose,
-}: {
-  open: boolean;
-  onClose: () => void;
-}) {
-  const [result, setResult] = useState<ValidationBenchmarkResult>();
-  const [error, setError] = useState<string>();
-
+export default function ValidationModal({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const [result, setResult] = useState<ValidationBenchmarkResult>(); const [error, setError] = useState<string>();
   useEffect(() => {
     if (!open) return;
-    try {
-      setResult(computeValidationBenchmarks());
-      setError(undefined);
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "模型验证复算失败。");
-    }
+    try { setResult(computeValidationBenchmarks()); setError(undefined); } catch (caught) { setError(caught instanceof Error ? caught.message : "模型验证复算失败。"); }
   }, [open]);
-
   useEffect(() => {
-    if (!open) return;
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", closeOnEscape);
+    if (!open) return; const closeOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") onClose(); }; window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [open, onClose]);
-
-  if (!open) return null;
-  const formatDeviation = (value: number, tolerance: number) =>
-    tolerance < 1e-6 ? value.toExponential(2) : `${(value * 100).toFixed(3)}%`;
-
+  }, [open, onClose]); if (!open) return null;
+  const formatDeviation = (value: number, tolerance: number) => (tolerance < 1e-6 ? value.toExponential(2) : `${(value * 100).toFixed(3)}%`);
   return (
-    <div
-      className="validation-backdrop"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <section
-        className="validation-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="validation-title"
-      >
+    <div className="validation-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <section className="validation-modal" role="dialog" aria-modal="true" aria-labelledby="validation-title">
         <header className="validation-header">
           <div>
             <span className="eyebrow">MODEL VERIFICATION</span>
@@ -86,8 +40,7 @@ export default function ValidationModal({
             <>
               <div className="validation-summary">
                 <strong>
-                  {result.benchmarks.filter((item) => item.passed).length} /{" "}
-                  {result.benchmarks.length} 项通过
+                  {result.benchmarks.filter((item) => item.passed).length} / {result.benchmarks.length} 项通过
                 </strong>
                 <span>解析解、关联式与文献量级分层核验</span>
               </div>
@@ -116,23 +69,10 @@ export default function ValidationModal({
                           <b>{formatValidationReference(item)}</b>
                         </td>
                         <td>
-                          <b>
-                            {formatValidationValue(
-                              item.id,
-                              item.toolValue,
-                              item.unit,
-                            )}
-                          </b>
+                          <b>{formatValidationValue(item.id, item.toolValue, item.unit)}</b>
                         </td>
-                        <td>
-                          {formatDeviation(
-                            item.relativeDeviation,
-                            item.tolerance,
-                          )}
-                        </td>
-                        <td className={item.passed ? "pass" : "fail"}>
-                          {item.passed ? "通过" : "超差"}
-                        </td>
+                        <td>{formatDeviation(item.relativeDeviation, item.tolerance)}</td>
+                        <td className={item.passed ? "pass" : "fail"}>{item.passed ? "通过" : "超差"}</td>
                         <td>{item.boundary}</td>
                       </tr>
                     ))}
@@ -142,9 +82,7 @@ export default function ValidationModal({
               <div className="validation-boundaries">
                 <h3>明确不适用边界</h3>
                 <ul>
-                  {result.boundaries.map((boundary) => (
-                    <li key={boundary}>{boundary}</li>
-                  ))}
+                  {result.boundaries.map((boundary) => (<li key={boundary}>{boundary}</li>))}
                 </ul>
               </div>
             </>

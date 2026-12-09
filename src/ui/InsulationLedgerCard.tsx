@@ -1,14 +1,5 @@
 import type { InsulationLedger } from "../thermal/insulationLedger";
-
-export function InsulationLedgerCard({
-  ledger,
-  locked = false,
-  compact = false,
-}: {
-  ledger: InsulationLedger;
-  locked?: boolean;
-  compact?: boolean;
-}) {
+export function InsulationLedgerCard({ ledger, locked = false, compact = false }: { ledger: InsulationLedger; locked?: boolean; compact?: boolean; }) {
   return (
     <div className={`insulation-ledger${compact ? " compact" : ""}`}>
       <div className="ledger-title">

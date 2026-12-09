@@ -4,85 +4,26 @@ import type { EngineeringEnvelopeResult } from "../thermal/envelope";
 import type { InsulationLedger } from "../thermal/insulationLedger";
 import { InsulationLedgerCard } from "./InsulationLedgerCard";
 import type { ThermalConductances } from "../thermal/types";
-import type {
-  BoundaryConditions,
-  ElectricalConfig,
-  MotorGeometry,
-} from "../viewer/geometry";
+import type { BoundaryConditions, ElectricalConfig, MotorGeometry } from "../viewer/geometry";
 import ThermalNetworkDiagram from "./ThermalNetworkDiagram";
 import { resolveEffectiveUaWK } from "./effectiveUa";
 import { AnimatedNumber } from "./AnimatedNumber";
-import {
-  computeEndWindingDynamics,
-  estimateEndWindingHotspotC,
-  type EngineeringConfig,
-} from "../thermal/engineeringModel";
+import { computeEndWindingDynamics, estimateEndWindingHotspotC, type EngineeringConfig } from "../thermal/engineeringModel";
 import type { HydraulicResult } from "../thermal/hydraulics";
 import { INSULATIONS, MAGNETS } from "../thermal/materials";
-import {
-  PART_LABELS,
-  SOLID_PART_IDS,
-  type MotorPartId,
-} from "../viewer/geometry";
-import {
-  formatSimulationTime,
-  snapshotTotalLoss,
-  type CaseId,
-  type ExperimentMode,
-  type ResultMode,
-  type ThermalSnapshot,
-} from "./experiment";
-import {
-  canSuggestInsulationUpgrade,
-  getHealthVerdict,
-  microwaveAnalogy,
-} from "./health";
-import {
-  computeThermalBreakdown,
-  coolantLossMechanismLabel,
-} from "./thermalBreakdown";
-
+import { PART_LABELS, SOLID_PART_IDS, type MotorPartId } from "../viewer/geometry";
+import { formatSimulationTime, snapshotTotalLoss, type CaseId, type ExperimentMode, type ResultMode, type ThermalSnapshot } from "./experiment";
+import { canSuggestInsulationUpgrade, getHealthVerdict, microwaveAnalogy } from "./health";
+import { computeThermalBreakdown, coolantLossMechanismLabel } from "./thermalBreakdown";
 interface ResultsPanelProps {
-  snapshotA?: ThermalSnapshot;
-  snapshotB?: ThermalSnapshot;
-  thermalAvailable: boolean;
-  hydraulics?: HydraulicResult;
-  engineering: EngineeringConfig;
-  modelLabel: "baseline" | "engineering";
-  geometry: MotorGeometry;
-  electrical: ElectricalConfig;
-  boundaries: BoundaryConditions;
-  colorMaxC: 125 | 180;
-  onColorMaxChange: (value: 125 | 180) => void;
-  envelope?: EngineeringEnvelopeResult;
-  conductances?: ThermalConductances;
-  effectiveUaWK?: number;
-  insulationLimitC?: number;
-  insulationLedger?: InsulationLedger;
-  lockFClassLimit?: boolean;
-  resultView: "guide" | "engineering";
-  onResultViewChange: (view: "guide" | "engineering") => void;
-  pendingA: boolean;
-  pendingB: boolean;
-  errorMessage?: string;
-  previewReason?: string;
-  experimentMode: ExperimentMode;
-  resultMode: ResultMode;
-  activeCase: CaseId;
-  flowA: number;
-  flowB: number;
-  frameIndex: number;
-  selectedPart: MotorPartId;
-  onSelectPart: (part: MotorPartId) => void;
-  onActiveCase: (caseId: CaseId) => void;
-  onMaxFlow: () => void;
-  onUpgradeEpoxy: () => void;
-  onInspectBottleneck: () => void;
-  onShowQSweep: () => void;
-  onOpenValidation: () => void;
-  onRestore: () => void;
+  snapshotA?: ThermalSnapshot; snapshotB?: ThermalSnapshot; thermalAvailable: boolean; hydraulics?: HydraulicResult; engineering: EngineeringConfig;
+  modelLabel: "baseline" | "engineering"; geometry: MotorGeometry; electrical: ElectricalConfig; boundaries: BoundaryConditions; colorMaxC: 125 | 180;
+  onColorMaxChange: (value: 125 | 180) => void; envelope?: EngineeringEnvelopeResult; conductances?: ThermalConductances; effectiveUaWK?: number; insulationLimitC?: number;
+  insulationLedger?: InsulationLedger; lockFClassLimit?: boolean; resultView: "guide" | "engineering"; onResultViewChange: (view: "guide" | "engineering") => void;
+  pendingA: boolean; pendingB: boolean; errorMessage?: string; previewReason?: string; experimentMode: ExperimentMode; resultMode: ResultMode; activeCase: CaseId;
+  flowA: number; flowB: number; frameIndex: number; selectedPart: MotorPartId; onSelectPart: (part: MotorPartId) => void; onActiveCase: (caseId: CaseId) => void;
+  onMaxFlow: () => void; onUpgradeEpoxy: () => void; onInspectBottleneck: () => void; onShowQSweep: () => void; onOpenValidation: () => void; onRestore: () => void;
 }
-
 const PART_NOTES: Record<string, string> = {
   winding: "铜耗热源",
   statorTeeth: "槽绝缘上游节点",
@@ -92,7 +33,6 @@ const PART_NOTES: Record<string, string> = {
   housing: "向环境散热",
   jacketWall: "冷却液边界节点",
 };
-
 const TERM_HELP = {
   reynolds: "Re 雷诺数：比较水流惯性力与黏性力，用来判断层流、过渡流或湍流。",
   effectiveUa:
@@ -105,24 +45,14 @@ const TERM_HELP = {
   s1: "S1 持续电流：电机可以长时间连续运行而不触发绝缘或磁钢温度红线的相电流上限。",
   loc: "LOC 断水生存：冷却液完全失效后，模型预测还能维持安全运行的时间，仅用于风险初筛。",
 } as const;
-
-export function TemperatureLegend({
-  available,
-  maximumC = 125,
-}: {
-  available: boolean;
-  maximumC?: 125 | 180;
-}) {
+export function TemperatureLegend({ available, maximumC = 125 }: { available: boolean; maximumC?: 125 | 180; }) {
   return (
     <div className={`temperature-legend ${available ? "" : "disabled"}`}>
       <div className="legend-heading">
         <span>热网络部件温度估算</span>
         <span>℃</span>
       </div>
-      <div
-        className="legend-gradient"
-        style={{ background: colorScaleGradientCss(maximumC) }}
-      />
+      <div className="legend-gradient" style={{ background: colorScaleGradientCss(maximumC) }} />
       <div className="legend-ticks">
         <span>25</span>
         <span>55</span>
@@ -133,7 +63,6 @@ export function TemperatureLegend({
     </div>
   );
 }
-
 function CaseCard({
   caseId,
   label,
@@ -142,20 +71,9 @@ function CaseCard({
   pending,
   active,
   onSelect,
-}: {
-  caseId: "A" | "B";
-  label: string;
-  flow: number;
-  snapshot?: ThermalSnapshot;
-  pending: boolean;
-  active: boolean;
-  onSelect: () => void;
-}) {
+}: { caseId: "A" | "B"; label: string; flow: number; snapshot?: ThermalSnapshot; pending: boolean; active: boolean; onSelect: () => void; }) {
   return (
-    <button
-      className={`ab-result-card ${active ? "active" : ""} ${caseId.toLowerCase()}`}
-      onClick={onSelect}
-    >
+    <button className={`ab-result-card ${active ? "active" : ""} ${caseId.toLowerCase()}`} onClick={onSelect}>
       <span className="ab-card-title">
         <b>{caseId}</b>
         {label}
@@ -194,10 +112,8 @@ function CaseCard({
     </button>
   );
 }
-
 function EnvelopeCards({ envelope }: { envelope?: EngineeringEnvelopeResult }) {
-  if (!envelope)
-    return <div className="envelope-loading">工程初筛包络正在计算…</div>;
+  if (!envelope) return <div className="envelope-loading">工程初筛包络正在计算…</div>;
   return (
     <div className="envelope-cards">
       <div className="envelope-basis">
@@ -205,23 +121,11 @@ function EnvelopeCards({ envelope }: { envelope?: EngineeringEnvelopeResult }) {
       </div>
       <div className="envelope-card">
         <span>达标最小流量</span>
-        <strong
-          className={
-            envelope.flow.status === "unsolvableByFlow" ? "danger-text" : ""
-          }
-        >
-          {envelope.flow.status === "unsolvableByFlow"
-            ? "水路无解 (>25 L/min)"
-            : `${envelope.flow.minimumLMin.toFixed(2)} L/min`}
+        <strong className={ envelope.flow.status === "unsolvableByFlow" ? "danger-text" : "" }>
+          {envelope.flow.status === "unsolvableByFlow" ? "水路无解 (>25 L/min)" : `${envelope.flow.minimumLMin.toFixed(2)} L/min`}
         </strong>
-        <small
-          className={
-            envelope.flow.status === "unsolvableByFlow" ? "danger-text" : ""
-          }
-        >
-          {envelope.flow.status === "unsolvableByFlow"
-            ? `卡在内部槽绝缘/接触热阻 · 超温 ${envelope.flow.overTemperatureK.toFixed(1)} K`
-            : "热点与磁钢双判据通过"}
+        <small className={ envelope.flow.status === "unsolvableByFlow" ? "danger-text" : "" }>
+          {envelope.flow.status === "unsolvableByFlow" ? `卡在内部槽绝缘/接触热阻 · 超温 ${envelope.flow.overTemperatureK.toFixed(1)} K` : "热点与磁钢双判据通过"}
         </small>
       </div>
       <div className="envelope-card">
@@ -301,7 +205,6 @@ function EnvelopeCards({ envelope }: { envelope?: EngineeringEnvelopeResult }) {
     </div>
   );
 }
-
 function HealthBanner({
   minMargin,
   insulationMargin,
@@ -313,43 +216,21 @@ function HealthBanner({
   onMaxFlow,
   onUpgradeEpoxy,
 }: {
-  minMargin: number;
-  insulationMargin: number;
-  magnetMargin: number;
-  flowLMin: number;
-  conventionalInsulation: boolean;
-  insulationLedger?: InsulationLedger;
-  lockFClassLimit?: boolean;
-  onMaxFlow: () => void;
-  onUpgradeEpoxy: () => void;
+  minMargin: number; insulationMargin: number; magnetMargin: number; flowLMin: number; conventionalInsulation: boolean; insulationLedger?: InsulationLedger;
+  lockFClassLimit?: boolean; onMaxFlow: () => void; onUpgradeEpoxy: () => void;
 }) {
   const verdict = getHealthVerdict({
     minMargin,
     insulationMargin,
     magnetMargin,
     flowLMin,
-  });
-  const previousLevelRef = useRef(verdict.level);
-  const [shimmering, setShimmering] = useState(false);
-
+  }); const previousLevelRef = useRef(verdict.level); const [shimmering, setShimmering] = useState(false);
   useEffect(() => {
-    const recovered =
-      previousLevelRef.current !== "healthy" && verdict.level === "healthy";
-
-    previousLevelRef.current = verdict.level;
-    if (!recovered) return;
-
-    setShimmering(true);
-    const timeout = window.setTimeout(() => setShimmering(false), 760);
-    return () => window.clearTimeout(timeout);
+    const recovered = previousLevelRef.current !== "healthy" && verdict.level === "healthy"; previousLevelRef.current = verdict.level; if (!recovered) return;
+    setShimmering(true); const timeout = window.setTimeout(() => setShimmering(false), 760); return () => window.clearTimeout(timeout);
   }, [verdict.level]);
-
   return (
-    <div
-      className={`health-verdict ${verdict.level}${shimmering ? " just-healed" : ""}`}
-      data-testid="health-verdict-banner"
-      data-level={verdict.level}
-    >
+    <div className={`health-verdict ${verdict.level}${shimmering ? " just-healed" : ""}`} data-testid="health-verdict-banner" data-level={verdict.level}>
       <strong>{verdict.title}</strong>
       <p>{verdict.detail}</p>
       {verdict.level === "danger" && flowLMin < 20 && (
@@ -362,9 +243,7 @@ function HealthBanner({
           )}
         </div>
       )}
-      {verdict.level === "danger" &&
-        flowLMin >= 20 &&
-        conventionalInsulation && (
+      {verdict.level === "danger" && flowLMin >= 20 && conventionalInsulation && (
           <div className="rescue-actions">
             <button className="rescue-primary" onClick={onUpgradeEpoxy}>
               槽内环氧真空灌封（排空气隙）
@@ -378,17 +257,10 @@ function HealthBanner({
           </button>
         </div>
       )}
-      {insulationLedger && (
-        <InsulationLedgerCard
-          ledger={insulationLedger}
-          locked={lockFClassLimit}
-          compact
-        />
-      )}
+      {insulationLedger && (<InsulationLedgerCard ledger={insulationLedger} locked={lockFClassLimit} compact />)}
     </div>
   );
 }
-
 export default function ResultsPanel({
   snapshotA,
   snapshotB,
@@ -429,31 +301,13 @@ export default function ResultsPanel({
   onOpenValidation,
   onRestore,
 }: ResultsPanelProps) {
-  const [showSources, setShowSources] = useState(false);
-  const [detailsOpen, setDetailsOpen] = useState(false);
-  useEffect(() => {
-    if (resultView === "engineering") setDetailsOpen(true);
-  }, [resultView]);
-  const snapshot =
-    experimentMode === "ab"
-      ? activeCase === "A"
-        ? snapshotA
-        : snapshotB
-      : snapshotA;
-  const pending =
-    experimentMode === "ab"
-      ? activeCase === "A"
-        ? pendingA
-        : pendingB
-      : pendingA;
+  const [showSources, setShowSources] = useState(false); const [detailsOpen, setDetailsOpen] = useState(false);
+  useEffect(() => { if (resultView === "engineering") setDetailsOpen(true); }, [resultView]);
+  const snapshot = experimentMode === "ab" ? activeCase === "A" ? snapshotA : snapshotB : snapshotA;
+  const pending = experimentMode === "ab" ? activeCase === "A" ? pendingA : pendingB : pendingA;
   const selectedTemperature = snapshot
-    ? selectedPart === "coolant"
-      ? (snapshot.inletC + snapshot.outletC) / 2
-      : selectedPart === "shaft"
-        ? undefined
-        : snapshot.nodeTemperatures[selectedPart]
+    ? selectedPart === "coolant" ? (snapshot.inletC + snapshot.outletC) / 2 : selectedPart === "shaft" ? undefined : snapshot.nodeTemperatures[selectedPart]
     : undefined;
-
   if (!thermalAvailable) {
     return (
       <aside className="results-panel panel">
@@ -485,7 +339,6 @@ export default function ResultsPanel({
       </aside>
     );
   }
-
   if (!snapshot) {
     return (
       <aside className="results-panel panel">
@@ -503,67 +356,33 @@ export default function ResultsPanel({
           <div className="loading-ring" />
           <h3>{pending ? "正在计算当前流量" : "当前输入没有有效结果"}</h3>
           <p>
-            {errorMessage ??
-              "稳态与 3601 帧瞬态正在 Web Worker 中求解；过期响应会被拒绝。"}
+            {errorMessage ?? "稳态与 3601 帧瞬态正在 Web Worker 中求解；过期响应会被拒绝。"}
           </p>
         </div>
         <TemperatureLegend available={false} />
       </aside>
     );
   }
-
-  const totalLossW = snapshotTotalLoss(snapshot);
-  const storageW = "storageW" in snapshot ? snapshot.storageW : 0;
-  const resultTitle =
-    resultMode === "steady"
-      ? "独立额定稳态"
-      : `${experimentMode === "ab" ? activeCase : "单工况"} · ${formatSimulationTime(frameIndex)}`;
+  const totalLossW = snapshotTotalLoss(snapshot); const storageW = "storageW" in snapshot ? snapshot.storageW : 0;
+  const resultTitle = resultMode === "steady" ? "独立额定稳态" : `${experimentMode === "ab" ? activeCase : "单工况"} · ${formatSimulationTime(frameIndex)}`;
   const engineeringFields = snapshot as {
-    windingLossW?: number;
-    endWindingHotspotC?: number;
-    shaftHeatW?: number;
-    axialProfile?: import("../thermal/types").AxialThermalProfile;
-  };
-  const windingLossW =
-    engineeringFields.windingLossW ?? snapshot.heatSources.winding;
-  const hotspotC =
-    engineeringFields.endWindingHotspotC ??
-    estimateEndWindingHotspotC(
-      snapshot.nodeTemperatures.winding,
-      windingLossW,
-      engineering.materials,
-    );
-  const insulationLimit =
-    insulationLimitC ??
-    INSULATIONS[engineering.materials.insulationId].ratedTempC;
-  const magnetDefinition = MAGNETS[engineering.materials.magnetId];
-  const insulationMargin = insulationLimit - hotspotC;
-  const magnetMargin =
-    magnetDefinition.ratedTempC - snapshot.nodeTemperatures.magnet;
-  const hcjMargin =
-    1 + magnetDefinition.alphaHcjPerK * (snapshot.nodeTemperatures.magnet - 20);
-  const endDynamics = computeEndWindingDynamics(engineering.materials);
-  const thermalBreakdown =
-    resultMode === "steady"
-      ? computeThermalBreakdown(snapshot, hotspotC)
-      : undefined;
-
+    windingLossW?: number; endWindingHotspotC?: number; shaftHeatW?: number; axialProfile?: import("../thermal/types").AxialThermalProfile;
+  }; const windingLossW = engineeringFields.windingLossW ?? snapshot.heatSources.winding;
+  const hotspotC = engineeringFields.endWindingHotspotC ?? estimateEndWindingHotspotC(snapshot.nodeTemperatures.winding, windingLossW, engineering.materials);
+  const insulationLimit = insulationLimitC ?? INSULATIONS[engineering.materials.insulationId].ratedTempC; const magnetDefinition = MAGNETS[engineering.materials.magnetId];
+  const insulationMargin = insulationLimit - hotspotC; const magnetMargin = magnetDefinition.ratedTempC - snapshot.nodeTemperatures.magnet;
+  const hcjMargin = 1 + magnetDefinition.alphaHcjPerK * (snapshot.nodeTemperatures.magnet - 20); const endDynamics = computeEndWindingDynamics(engineering.materials);
+  const thermalBreakdown = resultMode === "steady" ? computeThermalBreakdown(snapshot, hotspotC) : undefined;
   return (
     <aside className="results-panel panel">
       <div className="panel-heading">
         <div>
           <span className="eyebrow">THERMAL RESULT</span>
           <h2>
-            {experimentMode === "ab"
-              ? "A/B 对比结果"
-              : resultMode === "steady"
-                ? "稳态结果"
-                : "瞬态结果"}
+            {experimentMode === "ab" ? "A/B 对比结果" : resultMode === "steady" ? "稳态结果" : "瞬态结果"}
           </h2>
         </div>
-        <span
-          className={`pill ${pending ? "calculating-pill" : "success-pill"}`}
-        >
+        <span className={`pill ${pending ? "calculating-pill" : "success-pill"}`}>
           {pending ? (
             <>
               <i />
@@ -579,40 +398,24 @@ export default function ResultsPanel({
           )}
         </span>
       </div>
-      <button
-        type="button"
-        className="validation-entry"
-        onClick={onOpenValidation}
-      >
+      <button type="button" className="validation-entry" onClick={onOpenValidation}>
         📐 模型验证与误差边界
         <span>5 项实时复算 →</span>
       </button>
-
       <HealthBanner
         minMargin={Math.min(insulationMargin, magnetMargin)}
         insulationMargin={insulationMargin}
         magnetMargin={magnetMargin}
         flowLMin={hydraulics?.flowLMin ?? flowB}
-        conventionalInsulation={canSuggestInsulationUpgrade(
-          engineering.materials.insulationId,
-        )}
+        conventionalInsulation={canSuggestInsulationUpgrade(engineering.materials.insulationId)}
         insulationLedger={insulationLedger}
         lockFClassLimit={lockFClassLimit}
         onMaxFlow={onMaxFlow}
         onUpgradeEpoxy={onUpgradeEpoxy}
       />
       <div className="result-view-bar">
-        <div
-          className="result-view-toggle"
-          role="tablist"
-          aria-label="结果视图"
-        >
-          <button
-            role="tab"
-            aria-selected={resultView === "guide"}
-            className={resultView === "guide" ? "active" : ""}
-            onClick={() => onResultViewChange("guide")}
-          >
+        <div className="result-view-toggle" role="tablist" aria-label="结果视图">
+          <button role="tab" aria-selected={resultView === "guide"} className={resultView === "guide" ? "active" : ""} onClick={() => onResultViewChange("guide")}>
             教学导览
           </button>
           <button
@@ -625,16 +428,10 @@ export default function ResultsPanel({
           </button>
         </div>
         <div className="color-range-toggle" aria-label="温度色标量程">
-          <button
-            className={colorMaxC === 125 ? "active" : ""}
-            onClick={() => onColorMaxChange(125)}
-          >
+          <button className={colorMaxC === 125 ? "active" : ""} onClick={() => onColorMaxChange(125)}>
             25–125 ℃
           </button>
-          <button
-            className={colorMaxC === 180 ? "active" : ""}
-            onClick={() => onColorMaxChange(180)}
-          >
+          <button className={colorMaxC === 180 ? "active" : ""} onClick={() => onColorMaxChange(180)}>
             25–180 ℃
           </button>
         </div>
@@ -643,40 +440,17 @@ export default function ResultsPanel({
       {errorMessage && <div className="inline-warning">{errorMessage}</div>}
       <div className={`engineering-status ${modelLabel}`}>
         <span>
-          {modelLabel === "engineering"
-            ? "一阶物理缩放推演"
-            : "教学基准直通 · 零漂移"}
+          {modelLabel === "engineering" ? "一阶物理缩放推演" : "教学基准直通 · 零漂移"}
         </span>
         <small>
-          {engineering.lossMode === "inferred"
-            ? "电气推算损耗"
-            : engineering.lossMode === "fem_map"
-              ? "Maxwell 电磁损耗表插值"
-              : "手动五节点损耗"}{" "}
+          {engineering.lossMode === "inferred" ? "电气推算损耗" : engineering.lossMode === "fem_map" ? "Maxwell 电磁损耗表插值" : "手动五节点损耗"}{" "}
           · {engineering.pumpId === "manual" ? "恒流" : "P–Q 工作点"}
         </small>
       </div>
-
       {experimentMode === "ab" ? (
         <div className="ab-results-grid">
-          <CaseCard
-            caseId="A"
-            label="低流量"
-            flow={flowA}
-            snapshot={snapshotA}
-            pending={pendingA}
-            active={activeCase === "A"}
-            onSelect={() => onActiveCase("A")}
-          />
-          <CaseCard
-            caseId="B"
-            label="可调流量"
-            flow={flowB}
-            snapshot={snapshotB}
-            pending={pendingB}
-            active={activeCase === "B"}
-            onSelect={() => onActiveCase("B")}
-          />
+          <CaseCard caseId="A" label="低流量" flow={flowA} snapshot={snapshotA} pending={pendingA} active={activeCase === "A"} onSelect={() => onActiveCase("A")} />
+          <CaseCard caseId="B" label="可调流量" flow={flowB} snapshot={snapshotB} pending={pendingB} active={activeCase === "B"} onSelect={() => onActiveCase("B")} />
         </div>
       ) : (
         <div className="hero-result">
@@ -701,12 +475,10 @@ export default function ResultsPanel({
           </div>
         </div>
       )}
-
       <div className="active-result-label">
         <span>当前着色 / 部件读数</span>
         <strong>{resultTitle}</strong>
       </div>
-
       <div className="engineering-metrics">
         <div className="hotspot-card">
           <span>端部绕组热点峰值</span>
@@ -752,15 +524,10 @@ export default function ResultsPanel({
             Hcj 保留比 {(hcjMargin * 100).toFixed(1)}%
           </small>
           <i className="safety-bar">
-            <b
-              style={{
-                width: `${Math.max(0, Math.min(100, (magnetMargin / magnetDefinition.ratedTempC) * 100))}%`,
-              }}
-            />
+            <b style={{ width: `${Math.max(0, Math.min(100, (magnetMargin / magnetDefinition.ratedTempC) * 100))}%` }} />
           </i>
         </div>
       </div>
-
       {engineeringFields.axialProfile && (
         <div className="axial-skew-card" data-testid="axial-skew-card">
           <div className="axial-skew-header">
@@ -808,8 +575,7 @@ export default function ResultsPanel({
               </span>
             )}
           </div>
-          {engineeringFields.axialProfile.driveEndHotspotC > insulationLimit &&
-            hotspotC <= insulationLimit && (
+          {engineeringFields.axialProfile.driveEndHotspotC > insulationLimit && hotspotC <= insulationLimit && (
               <p className="axial-skew-warning">
                 ⚠️ 平均热点仍在红线内，但驱动端局部已达{" "}
                 {engineeringFields.axialProfile.driveEndHotspotC.toFixed(1)} ℃
@@ -818,7 +584,6 @@ export default function ResultsPanel({
             )}
         </div>
       )}
-
       {thermalBreakdown && (
         <div className="thermal-breakdown">
           <div className="section-heading">
@@ -829,8 +594,7 @@ export default function ResultsPanel({
           </div>
           <div className="thermal-drop-bar">
             {thermalBreakdown.segments.map((segment) => {
-              const internal =
-                segment.id === "insulation" || segment.id === "end";
+              const internal = segment.id === "insulation" || segment.id === "end";
               return (
                 <button
                   type="button"
@@ -838,11 +602,7 @@ export default function ResultsPanel({
                   className="thermal-drop-segment"
                   disabled={!internal}
                   onClick={internal ? onInspectBottleneck : undefined}
-                  aria-label={
-                    internal
-                      ? `查看内部导热瓶颈：${segment.label}`
-                      : segment.label
-                  }
+                  aria-label={ internal ? `查看内部导热瓶颈：${segment.label}` : segment.label }
                   style={{
                     width: `${segment.share * 100}%`,
                     background: segment.color,
@@ -860,35 +620,18 @@ export default function ResultsPanel({
               </span>
             ))}
           </div>
-          <p
-            className={
-              thermalBreakdown.internalShare >= 0.5
-                ? "bottleneck-note danger-text"
-                : "bottleneck-note"
-            }
-          >
+          <p className={ thermalBreakdown.internalShare >= 0.5 ? "bottleneck-note danger-text" : "bottleneck-note" }>
             最大短板：{thermalBreakdown.bottleneckLabel}占总温升{" "}
-            {(thermalBreakdown.internalShare >= 0.5
-              ? thermalBreakdown.internalShare * 100
-              : Math.max(
-                  ...thermalBreakdown.segments.map((segment) => segment.share),
-                ) * 100
+            {(thermalBreakdown.internalShare >= 0.5 ? thermalBreakdown.internalShare * 100 : Math.max(...thermalBreakdown.segments.map((segment) => segment.share)) * 100
             ).toFixed(0)}
             %
-            {thermalBreakdown.internalShare >= 0.5
-              ? " — 这就是单靠加大水流降不下温的原因"
-              : ""}
+            {thermalBreakdown.internalShare >= 0.5 ? " — 这就是单靠加大水流降不下温的原因" : ""}
           </p>
-          <button
-            type="button"
-            className="q-sweep-shortcut"
-            onClick={onShowQSweep}
-          >
+          <button type="button" className="q-sweep-shortcut" onClick={onShowQSweep}>
             📈 查看流量–压降拐点曲线 →
           </button>
         </div>
       )}
-
       <div className="energy-check">
         <div>
           <span>热源</span>
@@ -904,16 +647,8 @@ export default function ResultsPanel({
         </div>
       </div>
       <p className="power-analogy">{microwaveAnalogy(snapshot.waterHeatW)}</p>
-
-      <button
-        type="button"
-        className="engineering-details-toggle"
-        aria-expanded={detailsOpen}
-        onClick={() => setDetailsOpen((value) => !value)}
-      >
-        {detailsOpen
-          ? "▴ 收起水力与七节点工程明细"
-          : "▾ 展开水力与七节点工程明细"}
+      <button type="button" className="engineering-details-toggle" aria-expanded={detailsOpen} onClick={() => setDetailsOpen((value) => !value)}>
+        {detailsOpen ? "▴ 收起水力与七节点工程明细" : "▾ 展开水力与七节点工程明细"}
       </button>
       {detailsOpen && (
         <div className="engineering-details">
@@ -924,11 +659,7 @@ export default function ResultsPanel({
                 <strong>{hydraulics.velocityMs.toFixed(2)} m/s</strong>
               </div>
               <div>
-                <span
-                  className="term-help"
-                  title={TERM_HELP.reynolds}
-                  tabIndex={0}
-                >
+                <span className="term-help" title={TERM_HELP.reynolds} tabIndex={0}>
                   Re
                 </span>
                 <strong>{hydraulics.reynolds.toFixed(0)}</strong>
@@ -946,11 +677,7 @@ export default function ResultsPanel({
                   有效 UA
                 </span>
                 <strong>
-                  {resolveEffectiveUaWK(
-                    effectiveUaWK,
-                    snapshot,
-                    hydraulics,
-                  ).toFixed(1)}{" "}
+                  {resolveEffectiveUaWK(effectiveUaWK, snapshot, hydraulics).toFixed(1)}{" "}
                   W/K
                 </strong>
               </div>
@@ -960,7 +687,6 @@ export default function ResultsPanel({
               </div>
             </div>
           )}
-
           <div className="metric-grid">
             <div className="metric-card cyan">
               <span>出口水温</span>
@@ -991,24 +717,15 @@ export default function ResultsPanel({
               </strong>
             </div>
           </div>
-
           <div className="section-heading">
             <h3>七节点部件温度</h3>
             <span>点击联动三维</span>
           </div>
           <div className="part-list">
             {SOLID_PART_IDS.map((part) => {
-              const temperature = snapshot.nodeTemperatures[part];
-              const position = Math.max(
-                0,
-                Math.min(100, ((temperature - 25) / 100) * 100),
-              );
+              const temperature = snapshot.nodeTemperatures[part]; const position = Math.max(0, Math.min(100, ((temperature - 25) / 100) * 100));
               return (
-                <button
-                  key={part}
-                  className={`part-row ${selectedPart === part ? "selected" : ""}`}
-                  onClick={() => onSelectPart(part)}
-                >
+                <button key={part} className={`part-row ${selectedPart === part ? "selected" : ""}`} onClick={() => onSelectPart(part)}>
                   <span className="part-name">{PART_LABELS[part]}</span>
                   <span className="part-bar">
                     <i
@@ -1022,10 +739,7 @@ export default function ResultsPanel({
                 </button>
               );
             })}
-            <button
-              className={`part-row ${selectedPart === "coolant" ? "selected" : ""}`}
-              onClick={() => onSelectPart("coolant")}
-            >
+            <button className={`part-row ${selectedPart === "coolant" ? "selected" : ""}`} onClick={() => onSelectPart("coolant")}>
               <span className="part-name">冷却液平均</span>
               <span className="part-note">可见水路代表值</span>
               <strong>
@@ -1033,14 +747,11 @@ export default function ResultsPanel({
               </strong>
             </button>
           </div>
-
           <div className="selected-detail">
             <span>当前选中</span>
             <strong>
               {PART_LABELS[selectedPart]}
-              {selectedTemperature !== undefined
-                ? ` · ${selectedTemperature.toFixed(1)} ℃`
-                : ""}
+              {selectedTemperature !== undefined ? ` · ${selectedTemperature.toFixed(1)} ℃` : ""}
             </strong>
             <small>
               {PART_NOTES[selectedPart] ??
@@ -1051,7 +762,6 @@ export default function ResultsPanel({
                   : "结构部件，不单独赋热节点")}
             </small>
           </div>
-
           {selectedPart === "winding" && (
             <div className="heat-path">
               <span>主散热路径</span>
@@ -1068,9 +778,7 @@ export default function ResultsPanel({
               </div>
             </div>
           )}
-
           <TemperatureLegend available maximumC={colorMaxC} />
-
           <div className="water-segments">
             <div className="section-heading">
               <h3>可见水路分段</h3>
@@ -1090,12 +798,7 @@ export default function ResultsPanel({
               ))}
             </div>
           </div>
-
-          <button
-            className="source-toggle"
-            onClick={() => setShowSources((value) => !value)}
-            aria-expanded={showSources}
-          >
+          <button className="source-toggle" onClick={() => setShowSources((value) => !value)} aria-expanded={showSources}>
             {showSources ? "收起物性与模型依据" : "查看物性来源与适用边界"}
           </button>
           {showSources && (
@@ -1107,11 +810,7 @@ export default function ResultsPanel({
               </p>
               <p>
                 水物性参考 35 ℃：ρ = 994 kg/m³，cₚ = 4180 J/(kg·K)。来源：
-                <a
-                  href="https://iapws.org/technical-guidance/release/LiquidWater"
-                  target="_blank"
-                  rel="noreferrer"
-                >
+                <a href="https://iapws.org/technical-guidance/release/LiquidWater" target="_blank" rel="noreferrer">
                   IAPWS 液态水物性
                 </a>
                 。工程入口 5–85 ℃ 使用变物性线性插值。
@@ -1129,12 +828,7 @@ export default function ResultsPanel({
                 直通、蛇形、并联等额外通道模板仍未标定，不参与压降排名。色标支持
                 25–125 / 25–180 ℃；结果属于一阶工程推演，不用于实机安全判断。
               </p>
-              <ThermalNetworkDiagram
-                snapshot={snapshot}
-                conductances={conductances}
-                effectiveUaWK={effectiveUaWK}
-                colorMaxC={colorMaxC}
-              />
+              <ThermalNetworkDiagram snapshot={snapshot} conductances={conductances} effectiveUaWK={effectiveUaWK} colorMaxC={colorMaxC} />
             </div>
           )}
         </div>
